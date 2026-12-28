@@ -1,0 +1,2520 @@
+// ---------------- app/src/cn/dandelion/flipclock/MainActivity.java ----------------
+package cn.dandelion.flipclock;
+import android.annotation.SuppressLint;
+import android.annotation.TargetApi;
+import android.app.Activity;
+import android.content.pm.ActivityInfo;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.charset.Charset;
+/**
+ * 蒲公英翻页时钟 - 独立主界面（普通 App，无 Launcher 替换、无锁机、无设备管理员）。
+ */
+public final class MainActivity extends Activity {
+    private static final String TAG = "FlipClock";
+    private static final String BASE_HOST = "https://flipclock.local";
+    private static final String BASE_URL = BASE_HOST + "/clock/";
+    private WebView web;
+    private FrameLayout root;
+    private GearView gear;
+    private TimeSyncManager tm;
+    private SettingsDialog settingsDialog;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private volatile boolean resumed = false;
+    private boolean settingsOpen = false;
+    // 长按手势识别（纯 Java 计时，兼容所有老 WebView）
+    private float downX, downY;
+    private boolean longPressTriggered = false;
+    private final Runnable longPressRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (resumed && !settingsOpen) {
+                longPressTriggered = true;
+                openSettings();
+            }
+        }
+    };
+    private final Runnable hideGearRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (gear != null) gear.setVisibility(View.GONE);
+        }
+    };
+    private final Runnable reImmersiveRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (resumed) applyImmersive();
+        }
+    };
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // 锁横屏（Manifest 已声明 sensorLandscape，双保险）
+        try { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); } catch
+         (Throwable ignore) {}
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutPar
+        ams.FLAG_FULLSCREEN);
+        applyImmersive();
+        tm = new TimeSyncManager(this);
+        tm.setListener(new TimeSyncManager.Listener() {
+            @Override
+            public void onSyncStateChanged() {
+                runJs("if(window.__refreshTime)window.__refreshTime();");
+            }
+            @Override
+            public void onRequestPageRefresh() {
+                scheduleRefreshFromSettings();
+            }
+        });
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        web = createWebView();
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, View
+        Group.LayoutParams.MATCH_PARENT));
+        gear = new GearView();
+        gear.setVisibility(View.GONE);
+        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.TOP 
+        | Gravity.RIGHT);
+        glp.topMargin = dp(8);
+        glp.rightMargin = dp(8);
+        root.addView(gear, glp);
+        gear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openSettings();
+            }
+        });
+        setContentView(root);
+        root.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener()
+         {
+            @Override
+            public void onSystemUiVisibilityChange(int visibility) {
+                if (resumed && (visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) {
+                    ui.removeCallbacks(reImmersiveRunnable);
+                    ui.postDelayed(reImmersiveRunnable, 1500L);
+                }
+            }
+        });
+        // 首次启动短暂展示右上角齿轮入口，给用户明确提示
+        showGearForMs(7000L);
+        web.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                runJs("if(window.__refreshTime)window.__refreshTime();");
+            }
+        }, 800L);
+        Log.i(TAG, "MainActivity onCreate version=1.0.0 sdk=" + Build.VERSION.SDK_INT);
+    }
+    @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
+    private WebView createWebView() {
+        WebView w = new WebView(this);
+        w.setBackgroundColor(Color.BLACK);
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        try { s.setAllowFileAccessFromFileURLs(false); } catch (Throwable ignore) {}
+        try { s.setAllowUniversalAccessFromFileURLs(false); } catch (Throwable ignore) {}
+        s.setLoadsImagesAutomatically(true);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        // 强制 100% 文字缩放，避免平板系统字体放大导致 vw 布局溢出
+        s.setTextSize(WebSettings.TextSize.NORMAL);
+        w.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage cm) {
+                String msg = cm.message();
+                if (msg != null && (msg.contains("[clock]") || cm.messageLevel() == ConsoleMessa
+                ge.MessageLevel.ERROR)) {
+                    Log.i("FlipClockWeb", msg + " @" + cm.lineNumber());
+                }
+                return true;
+            }
+        });
+        w.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return true;
+            }
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return true;
+            }
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+                return handleIntercept(url);
+            }
+            @Override
+            @TargetApi(Build.VERSION_CODES.LOLLIPOP)
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest r
+            equest) {
+                String url = request != null && request.getUrl() != null ? request.getUrl().toSt
+                ring() : null;
+                return handleIntercept(url);
+            }
+        });
+        w.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                return true; // 交由 Activity dispatchTouchEvent 中的长按计时统一处理
+            }
+        });
+        String html = readAssetText("clock/index.html");
+        if (html == null) {
+            html = "<html><body style='background:#000;color:#fff;font-size:24px'>时钟资源缺失 i
+            ndex.html</body></html>";
+        }
+        w.loadDataWithBaseURL(BASE_URL, html, "text/html", "UTF-8", null);
+        return w;
+    }
+    private WebResourceResponse handleIntercept(String url) {
+        try {
+            if (url == null) return emptyResponse();
+            // 只允许虚拟本地域名；任何外部 http/https 请求一律不发出，确保页面零外网流量
+            if (!url.startsWith(BASE_HOST)) {
+                return emptyResponse();
+            }
+            String path = url.substring(BASE_HOST.length());
+            int q = path.indexOf('?');
+            if (q >= 0) path = path.substring(0, q);
+            if (path.endsWith("/__time")) {
+                return bytesResponse("application/json", tm.buildTimeJson().getBytes("UTF-8"));
+            }
+            if (path.endsWith("/clock.json")) {
+                String j = ThemePresets.themeJson(tm.getThemeIndex());
+                return bytesResponse("application/json", j.getBytes("UTF-8"));
+            }
+            if (path.startsWith("/clock/")) {
+                byte[] data = readAsset(path.substring(1));
+                if (data != null) return bytesResponse(guessMime(path), data);
+            }
+            return emptyResponse();
+        } catch (Throwable t) {
+            Log.w(TAG, "intercept error: " + t);
+            return null;
+        }
+    }
+    private static WebResourceResponse bytesResponse(String mime, byte[] data) {
+        return new WebResourceResponse(mime, "UTF-8", new ByteArrayInputStream(data));
+    }
+    private static WebResourceResponse emptyResponse() {
+        return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[
+        0]));
+    }
+    private static String guessMime(String p) {
+        if (p.endsWith(".json")) return "application/json";
+        if (p.endsWith(".html")) return "text/html";
+        if (p.endsWith(".css")) return "text/css";
+        if (p.endsWith(".js")) return "application/javascript";
+        if (p.endsWith(".png")) return "image/png";
+        return "application/octet-stream";
+    }
+    private byte[] readAsset(String name) {
+        InputStream in = null;
+        try {
+            in = getAssets().open(name);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (Throwable ignore) {}
+            }
+        }
+    }
+    private String readAssetText(String name) {
+        byte[] b = readAsset(name);
+        if (b == null) return null;
+        try {
+            return new String(b, "UTF-8");
+        } catch (Throwable t) {
+            return new String(b, Charset.forName("UTF-8"));
+        }
+    }
+    private void runJs(final String js) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                if (web == null) return;
+                try {
+                    if (Build.VERSION.SDK_INT >= 19) {
+                        web.evaluateJavascript("(function(){try{" + js + "}catch(e){}})()", null
+                    );
+                    } else {
+                        web.loadUrl("javascript:(function(){try{" + js + "}catch(e){}})()");
+                    }
+                } catch (Throwable t) {
+                    try { web.loadUrl("javascript:" + js); } catch (Throwable ignore) {}
+                }
+            }
+        });
+    }
+    public void scheduleRefreshFromSettings() {
+        runJs("if(window.__reloadTheme)window.__reloadTheme(); if(window.__refreshTime)window.__
+        refreshTime();");
+    }
+    public void openSettings() {
+        if (settingsOpen || isFinishing()) return;
+        settingsOpen = true;
+        ui.removeCallbacks(hideGearRunnable);
+        ui.removeCallbacks(longPressRunnable);
+        if (gear != null) gear.setVisibility(View.GONE);
+        settingsDialog = new SettingsDialog(this, tm);
+        settingsDialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListene
+        r() {
+            @Override
+            public void onDismiss(android.content.DialogInterface dialog) {
+                settingsOpen = false;
+                settingsDialog = null;
+                applyImmersive();
+                applyKeepScreenOn();
+                scheduleRefreshFromSettings();
+            }
+        });
+        settingsDialog.show();
+    }
+    public void exitApp() {
+        try {
+            finish();
+        } catch (Throwable t) {
+            Log.w(TAG, "exit error", t);
+        }
+    }
+    public void applyKeepScreenOn() {
+        try {
+            if (resumed && tm != null && tm.isKeepScreenOn()) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        } catch (Throwable ignore) {}
+    }
+    public void applyImmersive() {
+        try {
+            View decor = getWindow().getDecorView();
+            decor.setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        } catch (Throwable ignore) {}
+    }
+    private void showGearForMs(long ms) {
+        ui.removeCallbacks(hideGearRunnable);
+        if (gear != null) gear.setVisibility(View.VISIBLE);
+        ui.postDelayed(hideGearRunnable, ms);
+    }
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (!settingsOpen && resumed) {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                downX = ev.getX();
+                downY = ev.getY();
+                longPressTriggered = false;
+                ui.removeCallbacks(longPressRunnable);
+                ui.postDelayed(longPressRunnable, 650L);
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                float dx = Math.abs(ev.getX() - downX);
+                float dy = Math.abs(ev.getY() - downY);
+                if (dx > dp(14) || dy > dp(14)) {
+                    ui.removeCallbacks(longPressRunnable);
+                }
+            } else if (a == MotionEvent.ACTION_UP) {
+                ui.removeCallbacks(longPressRunnable);
+                if (!longPressTriggered) showGearForMs(4000L);
+            } else if (a == MotionEvent.ACTION_CANCEL) {
+                ui.removeCallbacks(longPressRunnable);
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && resumed) applyImmersive();
+    }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        applyImmersive();
+        applyKeepScreenOn();
+        if (web != null) web.onResume();
+        if (tm != null) tm.start();
+        scheduleRefreshFromSettings();
+    }
+    @Override
+    protected void onPause() {
+        resumed = false;
+        if (tm != null) tm.stop();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (web != null) web.onPause();
+        ui.removeCallbacks(longPressRunnable);
+        super.onPause();
+    }
+    @Override
+    protected void onDestroy() {
+        settingsOpen = false;
+        ui.removeCallbacksAndMessages(null);
+        if (tm != null) {
+            tm.destroy();
+            tm = null;
+        }
+        if (web != null) {
+            try {
+                root.removeView(web);
+                web.destroy();
+            } catch (Throwable ignore) {}
+            web = null;
+        }
+        super.onDestroy();
+    }
+    private int dp(float v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+    /** 纯 Canvas 绘制右上角齿轮按钮，避免老安卓缺少符号字体。 */
+    private final class GearView extends View {
+        private final Paint pBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pFg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        GearView() {
+            super(MainActivity.this);
+            setBackgroundColor(Color.TRANSPARENT);
+            pBg.setColor(Color.argb(170, 20, 30, 42));
+            pFg.setColor(Color.rgb(210, 226, 244));
+        }
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f;
+            canvas.drawCircle(cx, cy, Math.min(w, h) * 0.48f, pBg);
+            float rOut = Math.min(w, h) * 0.31f;
+            // 8 个齿
+            for (int i = 0; i < 8; i++) {
+                canvas.save();
+                canvas.rotate(i * 45f, cx, cy);
+                rect.set(cx - rOut * 0.17f, cy - rOut * 1.22f, cx + rOut * 0.17f, cy - rOut * 0.
+                65f);
+                canvas.drawRoundRect(rect, rOut * 0.08f, rOut * 0.08f, pFg);
+                canvas.restore();
+            }
+            pFg.setStyle(Paint.Style.STROKE);
+            pFg.setStrokeWidth(rOut * 0.36f);
+            canvas.drawCircle(cx, cy, rOut * 0.62f, pFg);
+            pFg.setStyle(Paint.Style.FILL);
+        }
+    }
+}
+
+// ---------------- app/src/cn/dandelion/flipclock/SettingsDialog.java ----------------
+package cn.dandelion.flipclock;
+import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+/**
+ * 原生全屏深色设置面板。所有设置即时写入 SharedPreferences，重启后保留。
+ */
+public final class SettingsDialog extends Dialog {
+    private final MainActivity host;
+    private final TimeSyncManager tm;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private Switch swNtp;
+    private EditText etHost;
+    private EditText etPort;
+    private TextView tvSyncStatus;
+    private RadioGroup rgTz;
+    private RadioGroup rgTheme;
+    private final Runnable statusTicker = new Runnable() {
+        @Override
+        public void run() {
+            refreshSyncStatus();
+            uiHandler.postDelayed(this, 1000L);
+        }
+    };
+    // 主题色（深色面板）
+    private static final int C_BG = Color.rgb(13, 19, 27);
+    private static final int C_CARD = Color.rgb(23, 33, 46);
+    private static final int C_TEXT = Color.rgb(232, 240, 248);
+    private static final int C_SUB = Color.rgb(143, 163, 184);
+    private static final int C_ACCENT = Color.rgb(91, 184, 255);
+    public SettingsDialog(MainActivity activity, TimeSyncManager tm) {
+        super(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        this.host = activity;
+        this.tm = tm;
+        setCanceledOnTouchOutside(false);
+        setCancelable(true);
+        buildUi();
+    }
+    private int dp(float v) {
+        return (int) (v * getContext().getResources().getDisplayMetrics().density + 0.5f);
+    }
+    private GradientDrawable roundBg(int color, int radiusDp, int strokeColor, int strokeDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        if (strokeDp > 0) g.setStroke(dp(strokeDp), strokeColor);
+        return g;
+    }
+    private LinearLayout box(int orientation, int bgColor, int padDp) {
+        LinearLayout l = new LinearLayout(getContext());
+        l.setOrientation(orientation);
+        if (bgColor != 0) l.setBackgroundDrawable(roundBg(bgColor, 12, 0, 0));
+        int p = dp(padDp);
+        l.setPadding(p, p, p, p);
+        return l;
+    }
+    private LinearLayout.LayoutParams lp(int w, int h, float weight) {
+        return new LinearLayout.LayoutParams(w, h, weight);
+    }
+    private TextView text(String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(getContext());
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(null, 1);
+        t.setLineSpacing(dp(2), 1.0f);
+        return t;
+    }
+    private Button button(String label, int bgColor, final Runnable onClick) {
+        Button b = new Button(getContext());
+        b.setText(label);
+        b.setTextSize(15);
+        b.setTextColor(Color.WHITE);
+        b.setAllCaps(false);
+        b.setBackgroundDrawable(roundBg(bgColor, 8, 0, 0));
+        b.setMinHeight(dp(44));
+        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+        if (onClick != null) {
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    onClick.run();
+                }
+            });
+        }
+        return b;
+    }
+    private TextView sectionTitle(String title) {
+        TextView t = text(title, 16, C_ACCENT, true);
+        t.setPadding(0, dp(10), 0, dp(8));
+        return t;
+    }
+    private android.graphics.drawable.StateListDrawable thumbSelector() {
+        android.graphics.drawable.StateListDrawable sd = new android.graphics.drawable.StateList
+        Drawable();
+        GradientDrawable on = new GradientDrawable();
+        on.setShape(GradientDrawable.OVAL);
+        on.setColor(Color.rgb(255, 255, 255));
+        on.setSize(dp(20), dp(20));
+        sd.addState(new int[]{android.R.attr.state_checked}, on);
+        GradientDrawable off = new GradientDrawable();
+        off.setShape(GradientDrawable.OVAL);
+        off.setColor(Color.rgb(220, 230, 240));
+        off.setSize(dp(20), dp(20));
+        sd.addState(new int[]{}, off);
+        return sd;
+    }
+    private android.graphics.drawable.StateListDrawable trackSelector() {
+        android.graphics.drawable.StateListDrawable sd = new android.graphics.drawable.StateList
+        Drawable();
+        GradientDrawable on = new GradientDrawable();
+        on.setShape(GradientDrawable.RECTANGLE);
+        on.setCornerRadius(dp(13));
+        on.setColor(Color.rgb(30, 158, 118)); // 开启：清晰翠绿胶囊轨道
+        on.setStroke(dp(1), Color.rgb(90, 220, 175));
+        on.setSize(dp(46), dp(26));
+        sd.addState(new int[]{android.R.attr.state_checked}, on);
+        GradientDrawable off = new GradientDrawable();
+        off.setShape(GradientDrawable.RECTANGLE);
+        off.setCornerRadius(dp(13));
+        off.setColor(Color.rgb(48, 62, 78)); // 关闭：深灰胶囊轨道
+        off.setStroke(dp(1), Color.rgb(110, 130, 152));
+        off.setSize(dp(46), dp(26));
+        sd.addState(new int[]{}, off);
+        return sd;
+    }
+    private Switch switchRow(String label, boolean checked, String subHint,
+                             CompoundButton.OnCheckedChangeListener l) {
+        Switch sw = new Switch(getContext());
+        sw.setText(label);
+        sw.setTextSize(15);
+        sw.setTextColor(C_TEXT);
+        sw.setTextOn("");
+        sw.setTextOff("");
+        sw.setThumbDrawable(thumbSelector());
+        sw.setTrackDrawable(trackSelector());
+        sw.setSwitchMinWidth(dp(46));
+        sw.setSwitchPadding(dp(12));
+        sw.setChecked(checked);
+        sw.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        sw.setPadding(dp(4), dp(8), dp(4), dp(8));
+        sw.setMinHeight(dp(44));
+        sw.setOnCheckedChangeListener(l);
+        return sw;
+    }
+    private void buildUi() {
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root = box(LinearLayout.VERTICAL, C_BG, 0);
+        // 顶部标题栏
+        LinearLayout header = box(LinearLayout.HORIZONTAL, 0, 0);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(18), dp(10), dp(18), dp(8));
+        TextView title = text("蒲公英翻页时钟 · 设置", 20, C_TEXT, true);
+        header.addView(title, lp(0, WindowManager.LayoutParams.WRAP_CONTENT, 1f));
+        Button done = button("完成并返回时钟", Color.rgb(38, 108, 176), new Runnable() {
+            @Override
+            public void run() {
+                if (!commitServerInputs(false)) return;
+                dismiss();
+            }
+        });
+        header.addView(done, lp(WindowManager.LayoutParams.WRAP_CONTENT, dp(44), 0));
+        root.addView(header, lp(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutPar
+        ams.WRAP_CONTENT, 0));
+        // 左右双栏（带滚动，适配 800×480 / 1024×600 等小高度横屏）
+        LinearLayout cols = new LinearLayout(getContext());
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+        int cp = dp(12);
+        cols.setPadding(cp, 0, cp, dp(8));
+        LinearLayout leftCol = box(LinearLayout.VERTICAL, 0, 0);
+        ScrollView leftScroll = new ScrollView(getContext());
+        leftScroll.addView(leftCol);
+        LinearLayout rightCol = box(LinearLayout.VERTICAL, 0, 0);
+        ScrollView rightScroll = new ScrollView(getContext());
+        rightScroll.addView(rightCol);
+        LinearLayout.LayoutParams lcLp = lp(0, WindowManager.LayoutParams.MATCH_PARENT, 1f);
+        lcLp.rightMargin = dp(6);
+        LinearLayout.LayoutParams rcLp = lp(0, WindowManager.LayoutParams.MATCH_PARENT, 1f);
+        rcLp.leftMargin = dp(6);
+        cols.addView(leftScroll, lcLp);
+        cols.addView(rightScroll, rcLp);
+        root.addView(cols, lp(WindowManager.LayoutParams.MATCH_PARENT, 0, 1f));
+        buildLeft(leftCol);
+        buildRight(rightCol);
+        // 防止对话框一打开就自动聚焦服务器输入框并弹出软键盘遮挡选项
+        root.setFocusable(true);
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
+        setContentView(root);
+        Window w = getWindow();
+        if (w != null) {
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATC
+            H_PARENT);
+            w.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FL
+            AG_FULLSCREEN);
+            w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
+    }
+    private void buildLeft(LinearLayout col) {
+        LinearLayout card = box(LinearLayout.VERTICAL, C_CARD, 14);
+        col.addView(card, lpMatchWrap());
+        card.addView(sectionTitle("NTP 网络校时（联网仅用于向所选服务器请求时间）"), lpMatchWrap
+        ());
+        swNtp = (Switch) switchRow("启用 NTP 自动校时（默认开启）", tm.isNtpEnabled(), null,
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                        tm.setNtpEnabled(isChecked);
+                        refreshSyncStatus();
+                    }
+                });
+        card.addView(swNtp, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 服务器 + 端口输入行
+        LinearLayout addrRow = box(LinearLayout.HORIZONTAL, 0, 0);
+        addrRow.setGravity(Gravity.CENTER_VERTICAL);
+        addrRow.setPadding(0, dp(8), 0, dp(4));
+        LinearLayout hostWrap = new LinearLayout(getContext());
+        hostWrap.setOrientation(LinearLayout.VERTICAL);
+        hostWrap.addView(text("NTP 服务器（域名或 IP）", 12, C_SUB, false), lpMatchWrap());
+        etHost = input(tm.getNtpHost(), false);
+        hostWrap.addView(etHost, lpMatchWrap());
+        LinearLayout.LayoutParams hwLp = lp(0, WindowManager.LayoutParams.WRAP_CONTENT, 1f);
+        hwLp.rightMargin = dp(8);
+        addrRow.addView(hostWrap, hwLp);
+        LinearLayout portWrap = new LinearLayout(getContext());
+        portWrap.setOrientation(LinearLayout.VERTICAL);
+        portWrap.addView(text("端口", 12, C_SUB, false), lpMatchWrap());
+        etPort = input(String.valueOf(tm.getNtpPort()), true);
+        portWrap.addView(etPort, lpMatchWrap());
+        addrRow.addView(portWrap, lp(dp(78), WindowManager.LayoutParams.WRAP_CONTENT, 0));
+        card.addView(addrRow, lpMatchWrap());
+        // 常用服务器快捷按钮
+        card.addView(text("常用服务器（点击填入并同步）：", 12, C_SUB, false), lpMatchWrap());
+        final String[][] presets = {
+                {"ntp.cnnic.cn", "国家授时"},
+                {"ntp.aliyun.com", "阿里云"},
+                {"ntp.tencent.com", "腾讯云"},
+                {"pool.ntp.org", "Pool"}
+        };
+        LinearLayout quickRow = box(LinearLayout.HORIZONTAL, 0, 0);
+        quickRow.setPadding(0, dp(4), 0, dp(6));
+        for (int i = 0; i < presets.length; i++) {
+            final String hostName = presets[i][0];
+            Button qb = button(presets[i][1], Color.rgb(40, 54, 72), new Runnable() {
+                @Override
+            public void run() {
+                etHost.setText(hostName);
+                etPort.setText("123");
+                if (!tm.isNtpEnabled()) {
+                    swNtp.setChecked(true);
+                }
+                if (commitServerInputs(true)) {
+                    tm.syncNowManual();
+                }
+                refreshSyncStatus();
+            }
+            });
+            qb.setTextSize(13);
+            LinearLayout.LayoutParams qLp = lp(0, dp(38), 1f);
+            if (i < presets.length - 1) qLp.rightMargin = dp(6);
+            quickRow.addView(qb, qLp);
+        }
+        card.addView(quickRow, lpMatchWrap());
+        Button syncBtn = button("立即同步", Color.rgb(28, 118, 98), new Runnable() {
+            @Override
+            public void run() {
+                if (!commitServerInputs(true)) return;
+                if (!tm.isNtpEnabled()) {
+                    Toast.makeText(getContext(), "请先开启「启用 NTP 自动校时」开关", Toast.LENG
+                    TH_LONG).show();
+                    return;
+                }
+                tm.syncNowManual();
+                refreshSyncStatus();
+            }
+        });
+        card.addView(syncBtn, lpMatchWrap());
+        LinearLayout statusBox = box(LinearLayout.VERTICAL, Color.rgb(14, 22, 32), 10);
+        LinearLayout.LayoutParams sbLp = lpMatchWrap();
+        sbLp.topMargin = dp(8);
+        card.addView(statusBox, sbLp);
+        tvSyncStatus = text("", 13, C_TEXT, false);
+        statusBox.addView(tvSyncStatus, lpMatchWrap());
+        // 时区选择
+        card.addView(sectionTitle("显示时区"), lpMatchWrap());
+        rgTz = new RadioGroup(getContext());
+        rgTz.setOrientation(RadioGroup.VERTICAL);
+        RadioButton rbSys = radio("跟随系统时区（当前设备：" + tm.effectiveTzLabel() + "）");
+        RadioButton rbSh = radio("中国标准时间 Asia/Shanghai（UTC+8）");
+        rgTz.addView(rbSys, lpMatchWrap());
+        rgTz.addView(rbSh, lpMatchWrap());
+        rgTz.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup group, int checkedId) {
+                if (checkedId == rbSh.getId()) {
+                    tm.setTzMode(TimeSyncManager.TZ_SHANGHAI);
+                } else if (checkedId == rbSys.getId()) {
+                    tm.setTzMode(TimeSyncManager.TZ_SYSTEM);
+                }
+            }
+        });
+        if (TimeSyncManager.TZ_SHANGHAI.equals(tm.getTzMode())) rbSh.setChecked(true);
+        else rbSys.setChecked(true);
+        card.addView(rgTz, lpMatchWrap());
+        TextView tzNote = text("说明：时钟与日期按上方所选时区显示；农历、节气与干支始终按北京时
+        间计算。NTP 无密码认证，仅作普通显示用途。", 12, C_SUB, false);
+        card.addView(tzNote, lpMatchWrap());
+    }
+    private void buildRight(LinearLayout col) {
+        LinearLayout card = box(LinearLayout.VERTICAL, C_CARD, 14);
+        col.addView(card, lpMatchWrap());
+        card.addView(sectionTitle("外观与屏幕"), lpMatchWrap());
+        card.addView(text("主题配色（选择后立即生效并记住）：", 13, C_SUB, false), lpMatchWrap()
+        );
+        rgTheme = new RadioGroup(getContext());
+        rgTheme.setOrientation(RadioGroup.VERTICAL);
+        // 3 行 × 2 列 放进 RadioGroup 不便于直接查 id，改用 Grid 或 2 列垂直容器 + 手控选中态
+        ；
+        // 这里用 RadioGroup 包每行一个水平 LinearLayout 不支持（RadioGroup 只认直接子 RadioButt
+        on），
+        // 因此纵向排列 6 项，间距紧凑，清晰直观。
+        for (int i = 0; i < ThemePresets.NAMES.length; i++) {
+            final RadioButton rb = radio(ThemePresets.NAMES[i]);
+            LinearLayout.LayoutParams rlp = lpMatchWrap();
+            rlp.topMargin = dp(2);
+            rlp.bottomMargin = dp(2);
+            rgTheme.addView(rb, rlp);
+            final int idx = i;
+            rb.setTag(Integer.valueOf(idx));
+        }
+        rgTheme.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup group, int checkedId) {
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    View v = group.getChildAt(i);
+                    if (v instanceof RadioButton && v.getId() == checkedId) {
+                        Object tag = v.getTag();
+                        if (tag instanceof Integer) {
+                            tm.setThemeIndex(((Integer) tag).intValue());
+                            tm.requestImmediatePageRefresh();
+                        }
+                        break;
+                    }
+                }
+            }
+        });
+        int selTheme = tm.getThemeIndex();
+        for (int i = 0; i < rgTheme.getChildCount(); i++) {
+            View v = rgTheme.getChildAt(i);
+            Object tag = v.getTag();
+            if (tag instanceof Integer && ((Integer) tag).intValue() == selTheme) {
+                rgTheme.check(v.getId());
+                break;
+            }
+        }
+        card.addView(rgTheme, lpMatchWrap());
+        Switch swKeep = (Switch) switchRow("保持屏幕常亮（仅时钟在前台时生效）", tm.isKeepScreen
+        On(), null,
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                        tm.setKeepScreenOn(isChecked);
+                        host.applyKeepScreenOn();
+                    }
+                });
+        card.addView(swKeep, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Switch swH12 = (Switch) switchRow("12 小时制显示（顶部标注上午/下午）", tm.isHour12(), n
+        ull,
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                        tm.setHour12(isChecked);
+                    }
+                });
+        card.addView(swH12, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 关于 / 隐私 / 版权
+        card.addView(sectionTitle("隐私与版权说明"), lpMatchWrap());
+        String privacy = "· 本应用不收集、不上传任何个人信息，不含广告或统计 SDK，不读取设备标
+        识。\n"
+                + "· 仅在你开启 NTP 校时时，向你设置的 NTP 服务器发起 UDP 123（或自定义端口）时
+                间请求。\n"
+                + "· 退出方式：按系统返回键，或点击下方「退出时钟」；可正常卸载，不修改默认桌面
+                。\n"
+                + "· 版本：1.0.0（适用 Android 4.4 及以上）\n"
+                + "· 农历/节气：农历查表数据与节气数据（部分参考开源 lunar_python，MIT License
+                ）。";
+        card.addView(text(privacy, 12, C_SUB, false), lpMatchWrap());
+        String copyright = "版权说明：源于蒲公英中学（DandelionSchool）自研AI问学系统分支衍生项
+        目。\n"
+                + "蒲公英中学建于2005年8月，是北京市第一所民办非营利性的、公益性的，专门为农民工
+                子女创办的初级中学。"
+                + "学校是在政府和社会力量的共同努力中诞生和成长，致力于教育公平与优质教育手拉手
+                的探索，为国家更加美好的明天尽一份力量。";
+        LinearLayout copyBox = box(LinearLayout.VERTICAL, Color.rgb(14, 22, 32), 10);
+        LinearLayout.LayoutParams cbLp = lpMatchWrap();
+        cbLp.topMargin = dp(8);
+        copyBox.addView(text(copyright, 12, C_SUB, false), lpMatchWrap());
+        card.addView(copyBox, cbLp);
+        LinearLayout exitRow = box(LinearLayout.HORIZONTAL, 0, 0);
+        LinearLayout.LayoutParams erLp = lpMatchWrap();
+        erLp.topMargin = dp(12);
+        exitRow.setPadding(0, erLp.topMargin, 0, 0);
+        Button exitBtn = button("退出时钟应用", Color.rgb(138, 44, 48), new Runnable() {
+            @Override
+            public void run() {
+                commitServerInputs(false);
+                dismiss();
+                host.exitApp();
+            }
+        });
+        exitRow.addView(exitBtn, lp(WindowManager.LayoutParams.MATCH_PARENT, dp(46), 1f));
+        card.addView(exitRow, erLp);
+    }
+    private EditText input(String val, boolean number) {
+        EditText e = new EditText(getContext());
+        e.setText(val);
+        e.setTextSize(14);
+        e.setTextColor(C_TEXT);
+        e.setSingleLine(true);
+        e.setSelectAllOnFocus(true);
+        if (number) e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setBackgroundDrawable(roundBg(Color.rgb(11, 17, 25), 6, Color.rgb(52, 70, 92), 1));
+        e.setPadding(dp(10), dp(6), dp(10), dp(6));
+        return e;
+    }
+    private RadioButton radio(String s) {
+        RadioButton r = new RadioButton(getContext());
+        r.setText(s);
+        r.setTextSize(14);
+        r.setTextColor(C_TEXT);
+        r.setMinHeight(dp(38));
+        return r;
+    }
+    private LinearLayout.LayoutParams lpMatchWrap() {
+        return lp(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTE
+        NT, 0);
+    }
+    private boolean commitServerInputs(boolean showToastErr) {
+        String host = etHost.getText().toString();
+        String portStr = etPort.getText().toString().trim();
+        try {
+            String clean = NtpClient.sanitizeHost(host);
+            int port;
+            try {
+                port = Integer.parseInt(portStr);
+            } catch (NumberFormatException nfe) {
+                throw new IllegalArgumentException("端口号请填写 1–65535 的整数");
+            }
+            if (port < 1 || port > 65535) throw new IllegalArgumentException("端口号应在 1–6553
+            5 之间");
+            boolean changed = !clean.equalsIgnoreCase(tm.getNtpHost()) || port != tm.getNtpPort(
+            );
+            tm.setNtpHost(clean);
+            tm.setNtpPort(port);
+            if (changed) {
+                tm.onServerConfigChanged();
+            }
+            return true;
+        } catch (IllegalArgumentException e) {
+            Toast.makeText(getContext(), e.getMessage(), Toast.LENGTH_LONG).show();
+            return false;
+        }
+    }
+    private void refreshSyncStatus() {
+        if (tvSyncStatus == null) return;
+        StringBuilder sb = new StringBuilder();
+        boolean cal = tm.isCalibrated();
+        sb.append("当前状态：").append(cal ? "● 已校准（NTP 对时生效）" : (tm.isNtpEnabled() ? 
+        "● 未校准（使用本机系统时间）" : "○ 已关闭校时（本机时间）"));
+        sb.append('\n').append("最近结果：").append(tm.getLastMessage());
+        sb.append('\n').append("上次成功同步：").append(tm.formatTimeHM(tm.getLastSuccessAt(), t
+        rue));
+        if (tm.getLastSuccessAt() > 0) {
+            sb.append("\n当前时间偏差补偿：").append(NtpClient.formatOffset(tm.currentOffsetMs()
+            )).append(" ms");
+        }
+        tvSyncStatus.setText(sb.toString());
+        tvSyncStatus.setTextColor(cal ? Color.rgb(134, 239, 172) : C_TEXT);
+    }
+    @Override
+    protected void onStart() {
+        super.onStart();
+        refreshSyncStatus();
+        uiHandler.removeCallbacks(statusTicker);
+        uiHandler.post(statusTicker);
+        host.applyKeepScreenOn();
+    }
+    @Override
+    protected void onStop() {
+        uiHandler.removeCallbacks(statusTicker);
+        super.onStop();
+        host.applyKeepScreenOn();
+        host.scheduleRefreshFromSettings();
+    }
+}
+
+// ---------------- app/src/cn/dandelion/flipclock/TimeSyncManager.java ----------------
+package cn.dandelion.flipclock;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+/**
+ * 管理 NTP 校时配置、后台同步、定时/退避调度与对时状态。
+ * 网络请求只在 App 前台运行期间触发；不联网上传任何信息，只发 SNTP 请求。
+ */
+public final class TimeSyncManager {
+    public interface Listener {
+        void onSyncStateChanged();
+        void onRequestPageRefresh();
+    }
+    public static final String TZ_SYSTEM = "system";
+    public static final String TZ_SHANGHAI = "Asia/Shanghai";
+    private static final long PERIOD_MS = 6L * 60L * 60L * 1000L; // 6 小时定时同步
+    private static final long[] BACKOFF_MS = {30_000L, 60_000L, 300_000L}; // 30s -> 1m -> 5m
+    private final SharedPreferences prefs;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private Listener listener;
+    // 运行时状态（volatile 供 WebView 拦截线程安全读取）
+    private volatile long offsetMs = 0L;
+    private volatile boolean calibrated = false;
+    private volatile long lastSuccessAt = 0L;   // 本次进程内最近一次成功时刻
+    private volatile long lastSavedSuccessAt;   // 历史持久化的上次成功时刻（展示用）
+    private volatile String lastMessage = "正在等待首次对时…";
+    private volatile boolean syncing = false;
+    private volatile int failStreak = 0;
+    private volatile boolean running = false;
+    private volatile long nextScheduledAt = 0L;
+    private final Runnable syncRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!running) return;
+            if (!isNtpEnabled()) return;
+            startSync(false);
+        }
+    };
+    public TimeSyncManager(Context ctx) {
+        prefs = ctx.getApplicationContext().getSharedPreferences("flipclock_prefs", Context.MODE
+        _PRIVATE);
+        lastSavedSuccessAt = prefs.getLong("last_success_at", 0L);
+        lastMessage = prefs.getBoolean("ntp_enabled", true)
+                ? "尚未完成本次校时，正在尝试同步…"
+                : "NTP 校时已关闭，使用本机系统时间";
+    }
+    public void setListener(Listener l) {
+        this.listener = l;
+    }
+    public void start() {
+        running = true;
+        scheduleInitial();
+    }
+    public void stop() {
+        running = false;
+        mainHandler.removeCallbacks(syncRunnable);
+        // 保留 nextScheduledAt 供 onResume 恢复剩余定时；若当时正在同步则标记需要恢复后补排
+        if (nextScheduledAt == 0L) nextScheduledAt = System.currentTimeMillis() + 2000L;
+    }
+    private void scheduleInitial() {
+        mainHandler.removeCallbacks(syncRunnable);
+        if (!isNtpEnabled()) return;
+        long now = System.currentTimeMillis();
+        if (nextScheduledAt > now) {
+            mainHandler.postDelayed(syncRunnable, nextScheduledAt - now);
+            return;
+        }
+        // 距上次尝试不足 20 秒则顺延，避免快速切后台再回来频繁打 NTP
+        long since = now - lastAttemptClock;
+        if (lastAttemptClock > 0 && since >= 0 && since < 20_000L) {
+            scheduleNext(20_000L - since);
+            return;
+        }
+        mainHandler.post(syncRunnable);
+    }
+    private volatile long lastAttemptClock = 0L;
+    public void destroy() {
+        stop();
+        try {
+            executor.shutdownNow();
+        } catch (Throwable ignore) {
+        }
+    }
+    private void notifyChange() {
+        Listener l = listener;
+        if (l != null) l.onSyncStateChanged();
+    }
+    private void notifyPage() {
+        Listener l = listener;
+        if (l != null) l.onRequestPageRefresh();
+    }
+    public void requestImmediatePageRefresh() {
+        notifyPage();
+    }
+    // ===================== 配置读写 =====================
+    public boolean isNtpEnabled() {
+        return prefs.getBoolean("ntp_enabled", true);
+    }
+    public void setNtpEnabled(boolean enabled) {
+        prefs.edit().putBoolean("ntp_enabled", enabled).apply();
+        if (!enabled) {
+            mainHandler.removeCallbacks(syncRunnable);
+            calibrated = false;
+            offsetMs = 0L;
+            syncing = false;
+            failStreak = 0;
+            lastMessage = "NTP 校时已关闭，使用本机系统时间";
+            notifyChange();
+            notifyPage();
+        } else {
+            lastMessage = "已开启 NTP 校时，准备同步…";
+            failStreak = 0;
+            if (running) {
+                mainHandler.removeCallbacks(syncRunnable);
+                mainHandler.post(syncRunnable);
+            }
+            notifyChange();
+            notifyPage();
+        }
+    }
+    public String getNtpHost() {
+        return prefs.getString("ntp_host", "ntp.cnnic.cn");
+    }
+    public void setNtpHost(String host) {
+        prefs.edit().putString("ntp_host", host == null ? "" : host.trim()).apply();
+    }
+    public int getNtpPort() {
+        int p = prefs.getInt("ntp_port", 123);
+        return (p >= 1 && p <= 65535) ? p : 123;
+    }
+    public void setNtpPort(int port) {
+        prefs.edit().putInt("ntp_port", port).apply();
+    }
+    public String getTzMode() {
+        return prefs.getString("tz_mode", TZ_SYSTEM);
+    }
+    public void setTzMode(String mode) {
+        prefs.edit().putString("tz_mode", TZ_SHANGHAI.equals(mode) ? TZ_SHANGHAI : TZ_SYSTEM).ap
+        ply();
+        notifyPage();
+    }
+    public int getThemeIndex() {
+        return prefs.getInt("theme_index", 0);
+    }
+    public void setThemeIndex(int idx) {
+        prefs.edit().putInt("theme_index", idx).apply();
+        notifyPage();
+    }
+    public boolean isKeepScreenOn() {
+        return prefs.getBoolean("keep_screen_on", true);
+    }
+    public void setKeepScreenOn(boolean on) {
+        prefs.edit().putBoolean("keep_screen_on", on).apply();
+        notifyChange();
+    }
+    public boolean isHour12() {
+        return prefs.getBoolean("hour12", false);
+    }
+    public void setHour12(boolean h12) {
+        prefs.edit().putBoolean("hour12", h12).apply();
+        notifyPage();
+    }
+    // ===================== 同步核心 =====================
+    private volatile String lastShortError = "";
+    /** 服务器地址或端口被修改后调用：立即按新地址尝试一次，不受旧定时器影响。 */
+    public void onServerConfigChanged() {
+        failStreak = 0;
+        if (!isNtpEnabled()) return;
+        nextScheduledAt = 0L;
+        mainHandler.removeCallbacks(syncRunnable);
+        if (running) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    startSync(false);
+                }
+            });
+        }
+        notifyPage();
+    }
+    public void syncNowManual() {
+        if (!isNtpEnabled()) {
+            lastMessage = "NTP 校时已关闭，请先打开校时开关";
+            notifyChange();
+            return;
+        }
+        mainHandler.removeCallbacks(syncRunnable);
+        startSync(true);
+    }
+    private void startSync(boolean manual) {
+        if (syncing) {
+            lastMessage = "正在同步中，请稍候…";
+            notifyChange();
+            return;
+        }
+        final String host;
+        final int port;
+        try {
+            host = NtpClient.sanitizeHost(getNtpHost());
+            port = getNtpPort();
+            if (port < 1 || port > 65535) throw new IllegalArgumentException("端口号无效");
+        } catch (Exception e) {
+            handleFailure(e.getMessage(), manual);
+            return;
+        }
+        syncing = true;
+        lastAttemptClock = System.currentTimeMillis();
+        if (manual || calibrated == false) {
+            lastMessage = "正在向 " + host + " 请求校时…";
+            notifyChange();
+        }
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                NtpClient.SyncResult r = NtpClient.sync(host, port, 4000, 3);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        // 回调到达时若开关已被关闭，忽略本次结果
+                        syncing = false;
+                        if (!isNtpEnabled()) {
+                            calibrated = false;
+                            offsetMs = 0L;
+                            lastMessage = "NTP 校时已关闭，使用本机系统时间";
+                            notifyChange();
+                            notifyPage();
+                            return;
+                        }
+                        if (r.ok) {
+                            offsetMs = r.offsetMs;
+                            calibrated = true;
+                            failStreak = 0;
+                            lastSuccessAt = System.currentTimeMillis() + offsetMs; // 用校准后的
+                    真实 UTC 时刻记录
+                            lastSavedSuccessAt = lastSuccessAt;
+                            prefs.edit().putLong("last_success_at", lastSuccessAt)
+                                    .putLong("last_offset_ms", offsetMs).apply();
+                            lastShortError = "";
+                            lastMessage = "校时成功（偏差 " + NtpClient.formatOffset(r.offsetMs)
+                                    + " ms，延迟 " + r.delayMs + " ms）";
+                            android.util.Log.i("FlipClock", "NTP sync OK host=" + host + " offse
+                    tMs=" + offsetMs + " delayMs=" + r.delayMs);
+                            scheduleNext(PERIOD_MS);
+                        } else {
+                            handleFailure(r.error, manual);
+                            return;
+                        }
+                        notifyChange();
+                        notifyPage();
+                    }
+                });
+            }
+        });
+    }
+    private void handleFailure(String err, boolean manual) {
+        calibrated = false;
+        offsetMs = 0L;
+        syncing = false;
+        int idx = failStreak < BACKOFF_MS.length ? failStreak : (BACKOFF_MS.length - 1);
+        long retryDelay = BACKOFF_MS[idx];
+        failStreak = failStreak + 1;
+        String shortErr = (err == null || err.length() == 0) ? "未知错误" : err;
+        lastShortError = shortErr;
+        lastMessage = "校时失败：" + shortErr + "（已回退本机时间）";
+        android.util.Log.w("FlipClock", "NTP sync FAIL host=" + getNtpHost() + " reason=" + shor
+        tErr + " failStreak=" + failStreak);
+        if (running && isNtpEnabled()) {
+            scheduleNext(retryDelay);
+        }
+        notifyChange();
+        notifyPage();
+    }
+    private void scheduleNext(long delayMs) {
+        mainHandler.removeCallbacks(syncRunnable);
+        nextScheduledAt = System.currentTimeMillis() + delayMs;
+        if (!running || !isNtpEnabled()) return;
+        mainHandler.postDelayed(syncRunnable, delayMs);
+    }
+    // ===================== 供页面 /__time 查询 =====================
+    public long currentUtcNowMs() {
+        return System.currentTimeMillis() + (calibrated ? offsetMs : 0L);
+    }
+    public boolean isCalibrated() {
+        return calibrated && isNtpEnabled();
+    }
+    public long currentOffsetMs() {
+        return calibrated ? offsetMs : 0L;
+    }
+    public long getLastSuccessAt() {
+        return lastSavedSuccessAt;
+    }
+    public String getLastMessage() {
+        return lastMessage;
+    }
+    public boolean isSyncing() {
+        return syncing;
+    }
+    public int effectiveTzOffsetMinutes() {
+        if (TZ_SHANGHAI.equals(getTzMode())) return 480;
+        try {
+            int offMs = TimeZone.getDefault().getOffset(System.currentTimeMillis());
+            return offMs / 60000;
+        } catch (Throwable t) {
+            return 480;
+        }
+    }
+    public String effectiveTzLabel() {
+        if (TZ_SHANGHAI.equals(getTzMode())) return "Asia/Shanghai（北京时间）";
+        try {
+            return TimeZone.getDefault().getID();
+        } catch (Throwable t) {
+            return "system";
+        }
+    }
+    public String formatTimeHM(long epochMs, boolean useTz) {
+        if (epochMs <= 0) return "从未";
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+        if (useTz && TZ_SHANGHAI.equals(getTzMode())) {
+            fmt.setTimeZone(TimeZone.getTimeZone(TZ_SHANGHAI));
+        }
+        return fmt.format(new Date(epochMs));
+    }
+    private static String jsonEsc(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\': sb.append("\\\\"); break;
+                case '"': sb.append("\\\""); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 32) sb.append(String.format(Locale.US, "\\u%04x", (int) c));
+                    else sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+    /**
+     * 返回给网页 /__time 的 JSON。now 为真实 UTC epoch 毫秒；
+     * 时区换算由前端用 tzOffsetMin 对 UTC 字段取值完成，保证跨时区与农历（北京时间）都准确。
+     */
+    public String buildTimeJson() {
+        String source = isCalibrated() ? ("NTP " + getNtpHost()) : "本机系统时间";
+        long lastDisp = lastSavedSuccessAt;
+        String lastDispText = lastDisp > 0 ? formatTimeHM(lastDisp, true) : "";
+        long nowUtc = currentUtcNowMs();
+        return "{\"now\":" + nowUtc
+                + ",\"calibrated\":" + (isCalibrated() ? "true" : "false")
+                + ",\"ntpEnabled\":" + (isNtpEnabled() ? "true" : "false")
+                + ",\"shortError\":\"" + jsonEsc(lastShortError) + "\""
+                + ",\"offsetMs\":" + currentOffsetMs()
+                + ",\"source\":\"" + jsonEsc(source) + "\""
+                + ",\"tz\":\"" + jsonEsc(effectiveTzLabel()) + "\""
+                + ",\"tzOffsetMin\":" + effectiveTzOffsetMinutes()
+                + ",\"hour12\":" + (isHour12() ? "true" : "false")
+                + ",\"lastSuccessAt\":" + lastDisp
+                + ",\"lastSuccessText\":\"" + jsonEsc(lastDispText) + "\""
+                + ",\"syncing\":" + (syncing ? "true" : "false")
+                + ",\"message\":\"" + jsonEsc(lastMessage) + "\""
+                + ",\"ts\":" + nowUtc
+                + "}";
+    }
+}
+
+// ---------------- app/src/cn/dandelion/flipclock/NtpClient.java ----------------
+package cn.dandelion.flipclock;
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.util.ArrayList;
+import java.util.List;
+/**
+ * 极简 SNTP / NTP v3/v4 客户端（RFC 4330 / RFC 5905 客户端模式）。
+ * 纯 Java 实现，不依赖 Google Play 服务，也不使用 Android 隐藏 API。
+ * 可在桌面 JVM 直接单元测试。
+ */
+public final class NtpClient {
+    private static final long NTP_EPOCH_OFFSET_SEC = 2208988800L; // 1900 -> 1970 秒差
+    private static final long MAX_FRACTION = 4294967296L;        // 2^32
+    public static final class Sample {
+        public final long offsetMs;   // 服务器 UTC 毫秒 - 本地 UTC 毫秒
+        public final long delayMs;    // 往返延迟扣除服务器处理时间
+        public final long t4;         // 本地收到响应的 UTC 毫秒
+        Sample(long offsetMs, long delayMs, long t4) {
+            this.offsetMs = offsetMs;
+            this.delayMs = delayMs;
+            this.t4 = t4;
+        }
+    }
+    public static final class SyncResult {
+        public boolean ok;
+        public long offsetMs;
+        public long delayMs;
+        public String server;
+        public int port;
+        public String error;          // 面向用户的中文失败原因（成功时为 null）
+        public String summary() {
+            if (ok) {
+                return "同步成功 · 偏差 " + formatOffset(offsetMs) + " ms · 延迟 " + delayMs +
+                 " ms";
+            }
+            return error == null ? "同步失败" : error;
+        }
+    }
+    private NtpClient() {
+    }
+    public static String formatOffset(long ms) {
+        return (ms >= 0 ? "+" : "") + ms;
+    }
+    /**
+     * 校验服务器地址合法性：去空格、限制长度、只允许域名/IP 字符，拒绝 file://、斜杠路径等。
+     */
+    public static String sanitizeHost(String raw) throws IllegalArgumentException {
+        if (raw == null) throw new IllegalArgumentException("服务器地址不能为空");
+        String h = raw.trim();
+        if (h.length() == 0) throw new IllegalArgumentException("服务器地址不能为空");
+        if (h.length() > 100) throw new IllegalArgumentException("服务器地址过长（最多 100 字符
+        ）");
+        for (int i = 0; i < h.length(); i++) {
+            char c = h.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_' || c == ':' ||
+                     c == '%';
+            if (!ok) {
+                throw new IllegalArgumentException("服务器地址含有非法字符（请只填域名或 IP）");
+            }
+        }
+        return h;
+    }
+    /**
+     * 执行一次完整同步：解析域名全部 IP，最多采样 maxSamples 个有效样本，取 delay 最小的一次。
+     * 所有失败都会汇总成明确原因返回，不抛异常给调用方。
+     */
+    public static SyncResult sync(String hostRaw, int port, int timeoutMs, int maxSamples) {
+        SyncResult res = new SyncResult();
+        String host;
+        try {
+            host = sanitizeHost(hostRaw);
+        } catch (IllegalArgumentException e) {
+            res.ok = false;
+            res.error = e.getMessage();
+            return res;
+        }
+        if (port < 1 || port > 65535) {
+            res.ok = false;
+            res.error = "端口号无效（应为 1–65535）";
+            return res;
+        }
+        if (timeoutMs < 1000) timeoutMs = 1000;
+        if (timeoutMs > 8000) timeoutMs = 8000;
+        if (maxSamples < 1) maxSamples = 1;
+        if (maxSamples > 4) maxSamples = 4;
+        InetAddress[] addrs = null;
+        Throwable dnsErr = null;
+        for (int dnsTry = 0; dnsTry < 3; dnsTry++) {
+            try {
+                addrs = InetAddress.getAllByName(host);
+                dnsErr = null;
+                if (addrs != null && addrs.length > 0) break;
+            } catch (UnknownHostException e) {
+                dnsErr = e;
+            } catch (Throwable t) {
+                dnsErr = t;
+                break; // 非 UnknownHost 异常不盲目重试
+            }
+            if (dnsTry < 2) {
+                try { Thread.sleep(400L); } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        if (dnsErr != null || addrs == null || addrs.length == 0) {
+            res.ok = false;
+            if (dnsErr instanceof UnknownHostException) {
+                res.error = "域名解析失败，请检查服务器地址或网络连接";
+            } else if (dnsErr != null) {
+                res.error = "域名解析异常：" + safeMsg(dnsErr);
+            } else {
+                res.error = "域名未解析到可用 IP 地址";
+            }
+            return res;
+        }
+        if (addrs == null || addrs.length == 0) {
+            res.ok = false;
+            res.error = "域名未解析到可用 IP 地址";
+            return res;
+        }
+        // 策略：轮询解析出的 IP，找到第一个能正常应答的 IP 后，就针对该 IP 补采到 maxSamples 次
+        取最小延迟；
+        // 避免在不响应的 IP 上反复等待超时（如部分域名多 A 记录中仅有部分可用）。
+        List<Sample> samples = new ArrayList<Sample>();
+        String lastNetError = null;
+        boolean anyTimeout = false;
+        int perTryTimeout = Math.min(timeoutMs, 2500);
+        List<InetAddress> failedAddrs = new ArrayList<InetAddress>();
+        InetAddress workingAddr = null;
+        for (int round = 0; round < 2 && workingAddr == null; round++) {
+            for (int i = 0; i < addrs.length && workingAddr == null; i++) {
+                InetAddress addr = addrs[i];
+                if (round == 0 && failedAddrs.contains(addr)) continue;
+                try {
+                    Sample s = queryOnce(addr, port, perTryTimeout);
+                    if (s != null && s.delayMs >= 0 && s.delayMs < 3000) {
+                        workingAddr = addr;
+                        samples.add(s);
+                        break;
+                    }
+                } catch (SocketTimeoutException e) {
+                    anyTimeout = true;
+                } catch (Throwable t) {
+                    lastNetError = safeMsg(t);
+                }
+                if (round == 0) failedAddrs.add(addr);
+            }
+        }
+        if (workingAddr != null) {
+            for (int k = samples.size(); k < maxSamples; k++) {
+                try {
+                    Sample s = queryOnce(workingAddr, port, 2000);
+                    if (s != null && s.delayMs >= 0 && s.delayMs < 3000) {
+                        samples.add(s);
+                    }
+                } catch (Throwable ignore) {
+                    // 已有一个有效样本，补采失败不影响结果
+                }
+                try { Thread.sleep(40L); } catch (InterruptedException ie) { break; }
+            }
+        }
+        if (samples.isEmpty()) {
+            res.ok = false;
+            if (lastNetError != null && !anyTimeout) {
+                res.error = "网络连接失败：" + lastNetError;
+            } else {
+                res.error = "请求超时无响应（请检查网络、防火墙或 UDP " + port + " 是否被阻断）"
+                ;
+            }
+            return res;
+        }
+        Sample best = samples.get(0);
+        for (int i = 1; i < samples.size(); i++) {
+            Sample s = samples.get(i);
+            if (s.delayMs < best.delayMs) best = s;
+        }
+        res.ok = true;
+        res.offsetMs = best.offsetMs;
+        res.delayMs = best.delayMs;
+        res.server = host;
+        res.port = port;
+        return res;
+    }
+    private static Sample queryOnce(InetAddress addr, int port, int timeoutMs) throws IOExceptio
+    n {
+        byte[] req = new byte[48];
+        // LI=0, VN=4, Mode=3 (client) -> 0x23
+        req[0] = 0x23;
+        // 其余字段保持 0；Transmit Timestamp 填入请求时刻 t1（NTP 格式）
+        long t1 = System.currentTimeMillis();
+        writeNtpTimestamp(req, 40, t1);
+        DatagramSocket sock = null;
+        try {
+            sock = new DatagramSocket();
+            sock.setSoTimeout(timeoutMs);
+            DatagramPacket send = new DatagramPacket(req, req.length, addr, port);
+            sock.send(send);
+            byte[] buf = new byte[1024];
+            DatagramPacket recv = new DatagramPacket(buf, buf.length);
+            sock.receive(recv);
+            long t4 = System.currentTimeMillis();
+            int n = recv.getLength();
+            if (n < 48) {
+                throw new IOException("响应包长度不足（" + n + " 字节）");
+            }
+            int b0 = buf[0] & 0xff;
+            int li = (b0 >> 6) & 0x3;
+            int vn = (b0 >> 3) & 0x7;
+            int mode = b0 & 0x7;
+            int stratum = buf[1] & 0xff;
+            if (li == 3) {
+                throw new IOException("服务器返回未同步告警（LI=3）");
+            }
+            if (mode != 4 && mode != 5) {
+                throw new IOException("非服务器响应包（Mode=" + mode + "）");
+            }
+            if (stratum == 0 || stratum >= 16 || stratum == 255) {
+                throw new IOException("服务器层级不可用（Stratum=" + stratum + "）");
+            }
+            if (vn < 3 || vn > 4) {
+                throw new IOException("不支持的 NTP 版本（VN=" + vn + "）");
+            }
+            // Originate Timestamp (t1) 应与请求中的 Transmit Timestamp 一致（防错包/重放旧响应
+            ）
+            long origNtp = readNtpFixed64(buf, 24);
+            long reqNtp = readNtpFixed64(req, 40);
+            // 容许末 32 位小数轻微差异（个别服务器/网络设备做精度截断），但秒字段必须相同
+            if ((origNtp >>> 32) != (reqNtp >>> 32)) {
+                throw new IOException("响应 Originate 时间戳与请求不匹配");
+            }
+            long t2 = ntpToUnixMs(readNtpFixed64(buf, 32));
+            long t3 = ntpToUnixMs(readNtpFixed64(buf, 40));
+            long delay = (t4 - t1) - (t3 - t2);
+            long offset = ((t2 - t1) + (t3 - t4)) / 2L;
+            return new Sample(offset, delay, t4);
+        } finally {
+            if (sock != null) {
+                try {
+                    sock.close();
+                } catch (Throwable ignore) {
+                }
+            }
+        }
+    }
+    private static void writeNtpTimestamp(byte[] buf, int offset, long unixMs) {
+        long sec1900 = (unixMs / 1000L) + NTP_EPOCH_OFFSET_SEC;
+        long msInSec = unixMs % 1000L;
+        if (msInSec < 0) msInSec += 1000L;
+        long frac = (msInSec * MAX_FRACTION) / 1000L;
+        long val = ((sec1900 & 0xffffffffL) << 32) | (frac & 0xffffffffL);
+        for (int i = 0; i < 8; i++) {
+            buf[offset + i] = (byte) ((val >>> (56 - 8 * i)) & 0xff);
+        }
+    }
+    private static long readNtpFixed64(byte[] buf, int offset) {
+        long v = 0L;
+        for (int i = 0; i < 8; i++) {
+            v = (v << 8) | (buf[offset + i] & 0xffL);
+        }
+        return v; // Java long 64 位完整保留
+    }
+    private static long ntpToUnixMs(long fixed64) {
+        long sec = (fixed64 >>> 32) & 0xffffffffL;
+        long frac = fixed64 & 0xffffffffL;
+        long unixSec = sec - NTP_EPOCH_OFFSET_SEC;
+        return unixSec * 1000L + (frac * 1000L) / MAX_FRACTION;
+    }
+    private static String safeMsg(Throwable t) {
+        String m = t.getMessage();
+        return (m == null || m.length() == 0) ? t.getClass().getSimpleName() : m;
+    }
+}
+
+// ---------------- app/src/cn/dandelion/flipclock/ThemePresets.java ----------------
+package cn.dandelion.flipclock;
+/**
+ * 内置预设配色主题。所有键均为固定常量，直接输出给页面 /clock.json。
+ */
+public final class ThemePresets {
+    public static final String[] NAMES = {
+            "冰蓝冷光（默认）",
+            "纯白冷光",
+            "暖橙复古",
+            "荧光绿终端",
+            "红字夜光",
+            "青碧湖光"
+    };
+    private static final String[][] COLORS = {
+            // bg, card, flap, digit, glow, colon, top, week, date, lunar, status, statusKey
+            {"#05080c", "#131b24", "#16202b", "#eaf3ff", "rgba(120,190,255,0.20)", "#eaf3ff", "#
+            eaf3ff", "#7f97ab", "#7f97ab", "#eaf3ff", "#45606f", "#6f93a8"},
+            {"#04070b", "#101821", "#141d27", "#ffffff", "none", "#ffffff", "#ffffff", "#8a97a5"
+            , "#8a97a5", "#ffffff", "#4c5866", "#7d8fa3"},
+            {"#120a04", "#241509", "#2c1a0c", "#ffb347", "rgba(255,150,40,0.25)", "#ffb347", "#f
+            fd479", "#b98a52", "#b98a52", "#ffd479", "#6b4b2a", "#a87d48"},
+            {"#000000", "#0a140a", "#0e1a0e", "#39ff14", "rgba(60,255,60,0.25)", "#39ff14", "#5f
+            d35f", "#3f8f42", "#3f8f42", "#b6ff3d", "#27502b", "#4ea354"},
+            {"#0a0203", "#1c0a0d", "#240d11", "#ff5c5c", "rgba(255,80,80,0.22)", "#ff5c5c", "#c9
+            6a6a", "#9a5054", "#9a5054", "#ffb0b0", "#5e2d30", "#9e5256"},
+            {"#041012", "#0a1f24", "#0e2a30", "#5ef2d6", "rgba(94,242,214,0.22)", "#5ef2d6", "#5
+            ef2d6", "#6ea8a8", "#6ea8a8", "#5ef2d6", "#356668", "#5ea8a4"}
+    };
+    private static final String[] KEYS = {
+            "bg", "card", "flap", "digit", "glow", "colon", "top", "week", "date", "lunar", "sta
+            tus", "statusKey"
+    };
+    private ThemePresets() {
+    }
+    public static String themeJson(int index) {
+        if (index < 0 || index >= COLORS.length) index = 0;
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"colors\":{");
+        String[] row = COLORS[index];
+        for (int i = 0; i < KEYS.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append('"').append(KEYS[i]).append("\":\"").append(row[i]).append('"');
+        }
+        sb.append("},\"sizes\":{\"digit\":24.3,\"top\":8.0,\"lunar\":6.4,\"status\":1.25}}");
+        return sb.toString();
+    }
+}
+
+// ---------------- app/AndroidManifest.xml ----------------
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="cn.dandelion.flipclock"
+    android:versionCode="1"
+    android:versionName="1.0.0">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:supportsRtl="false"
+        android:theme="@style/AppTheme">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboa
+            rdHidden|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+
+// ---------------- app/res/values/strings.xml ----------------
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">蒲公英翻页时钟</string>
+</resources>
+
+// ---------------- app/assets/clock/index.html ----------------
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>蒲公英翻页时钟</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #05080c; overflow: hidden;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: rgba(0,0,0,0);
+    font-family: Arial, Helvetica, "Noto Sans CJK SC", sans-serif;
+  }
+  /* 布局一律用 absolute + inline-block + JS 算位置。老安卓（安卓4.4 / Chromium30）
+     的 flex 居中和 3D 合成层都不可靠，会导致数字整块不绘制 */
+  #stage {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    box-sizing: border-box; overflow: hidden;
+  }
+  #clock {
+    position: absolute; left: 0; top: 0; width: 100%;
+    white-space: nowrap; text-align: center; line-height: 0;
+  }
+  .digit {
+    display: inline-block; vertical-align: top;
+    position: relative;
+    width: 22.3vw; height: 31vw;
+    margin: 0 0.5vw;
+    -webkit-perspective: 1200px; perspective: 1200px;
+    font-size: 37vw; line-height: 31vw; font-weight: 700;
+  }
+  .old .digit { -webkit-perspective: none; perspective: none; }
+  .half {
+    position: absolute; left: 0; width: 100%; height: 50%;
+    overflow: hidden; background: #131b24;
+    box-shadow: inset 0 0 0 1px rgba(120,160,190,0.10);
+  }
+  .half.top { top: 0; border-radius: 1.2vh 1.2vh 0 0; }
+  .half.bottom { top: 50%; border-radius: 0 0 1.2vh 1.2vh; }
+  .half .txt {
+    position: absolute; left: 0; width: 100%; height: 31vw;
+    line-height: 31vw; text-align: center; color: #eaf3ff;
+    text-shadow: 0 0 2vh rgba(120,190,255,0.20);
+  }
+  .half.top .txt { top: 0; }
+  .half.bottom .txt { bottom: 0; }
+  .flap, .flap2 {
+    position: absolute; left: 0; width: 100%; height: 50%;
+    overflow: hidden; background: #16202b;
+    box-shadow: inset 0 0 0 1px rgba(120,160,190,0.12);
+    z-index: 3;
+  }
+  .flap  { top: 0;    -webkit-transform-origin: 50% 100%; transform-origin: 50% 100%; }
+  .flap2 { top: 50%;  -webkit-transform-origin: 50% 0%;   transform-origin: 50% 0%; }
+  .flap .txt, .flap2 .txt {
+    position: absolute; left: 0; width: 100%; height: 31vw;
+    line-height: 31vw; text-align: center; color: #eaf3ff;
+  }
+  .flap .txt  { top: 0; }
+  .flap2 .txt { bottom: 0; }
+  .flap.go  { -webkit-transition: -webkit-transform 0.26s ease-in; transition: transform 0.26s e
+  ase-in; }
+  .flap2.go { -webkit-transition: -webkit-transform 0.26s ease-out; transition: transform 0.26s 
+  ease-out; }
+  .gone { visibility: hidden; }
+  .colon {
+    display: inline-block; vertical-align: top; position: relative;
+    box-sizing: border-box;
+    width: 4.6vw; height: 31vw; padding-top: 10.3vw; margin: 0;
+  }
+  .colon i {
+    display: block; width: 3.4vw; height: 3.4vw; margin: 0 auto;
+    border-radius: 50%; background: #eaf3ff;
+  }
+  .colon i + i { margin-top: 3.6vw; }
+  #top {
+    position: absolute; left: 0; width: 100%; top: 1.6vw;
+    text-align: center; white-space: nowrap; color: #ffffff;
+    font-weight: 600; letter-spacing: 0.1vw;
+  }
+  #topBox { display: inline-block; }
+  #topBox > span + span { margin-left: 3.2vw; }
+  #lunarLine {
+    position: absolute; left: 0; width: 100%;
+    text-align: center; white-space: nowrap; color: #eaf3ff;
+    letter-spacing: 0.12vw;
+  }
+  #lunarBox { display: inline-block; }
+  #lunarDay {
+    position: absolute; left: 0; width: 100%;
+    text-align: center; white-space: nowrap; color: #eaf3ff;
+    letter-spacing: 0.12vw;
+  }
+  #lunarDayBox { display: inline-block; }
+  #status {
+    position: fixed; left: 0; right: 0; bottom: 1.6vw;
+    text-align: center; font-size: 1.25vw; color: #45606f; letter-spacing: 0.08vw;
+    white-space: nowrap; overflow: hidden;
+  }
+  #status b { color: #6f93a8; font-weight: 400; }
+  #uncalDot {
+    position: fixed; right: 1.4vw; top: 1.1vw; display: none;
+    padding: 0.3vw 0.75vw; border-radius: 999px;
+    background: rgba(180, 83, 9, 0.86); color: #fff7ed;
+    font-size: 1.0vw; letter-spacing: 0.08vw; line-height: 1.5;
+  }
+  #uncalDot::before {
+    content: ""; display: inline-block; width: 0.55vw; height: 0.55vw;
+    border-radius: 50%; background: #fbbf24; margin-right: 0.4vw;
+    vertical-align: middle;
+  }
+</style>
+<style id="dyn"></style>
+</head>
+<body>
+<div id="stage">
+  <div id="top"><span id="topBox"><span id="topDate">----</span><span id="topWeek">--</span></sp
+  an></div>
+  <div id="clock"><div class="digit" id="d0"></div><div class="digit" id="d1"></div><div class="
+  colon"><i></i><i></i></div><div class="digit" id="d2"></div><div class="digit" id="d3"></div><
+  div class="colon"><i></i><i></i></div><div class="digit" id="d4"></div><div class="digit" id="
+  d5"></div></div>
+  <div id="lunarLine"><span id="lunarBox">----</span></div>
+  <div id="lunarDay"><span id="lunarDayBox">----</span></div>
+</div>
+<div id="status">正在对时 ...</div>
+<div id="uncalDot">未校准</div><script>
+(function () {
+  var PAGE_VERSION = '1.0.0';
+  // Chromium 低于 45 的内核（安卓 4.x/5.x 老 WebView）3D 合成层不可靠，
+  // 翻牌动画降级成 2D 缩放，并且关掉 perspective
+  var OLD_ENGINE = (function () {
+    var m = /Chrome\/(\d+)/.exec(navigator.userAgent || '');
+    var v = m ? parseInt(m[1], 10) : 0;
+    return v < 45;
+  })();
+  if (OLD_ENGINE) {
+    var de = document.documentElement;
+    de.className = (de.className ? de.className + ' ' : '') + 'old';
+  }
+  function setT(el, deg) {
+    var v = OLD_ENGINE ? ((deg === 0) ? 'scaleY(1)' : 'scaleY(0)') : ('rotateX(' + deg + 'deg)')
+    ;
+    el.style.webkitTransform = v;
+    el.style.transform = v;
+  }
+  var WEEK = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+  var GAN = "甲乙丙丁戊己庚辛壬癸";
+  var ZHI = "子丑寅卯辰巳午未申酉戌亥";
+  // 12 节（不是中气）的北京时间，按公历 1-12 月排列：[日,时,分]。
+  // 2020-2050 节气/农历数据由开源项目 lunar-python（MIT License, Copyright (c) 6tail, https://g
+  ithub.com/6tail/lunar-python）生成，精确到分钟；年柱以立春为界，月柱以节为界。完整许可见 asset
+  s/clock/THIRD_PARTY_NOTICES.txt
+  var JIE = {
+    2020:[[6,5,30],[4,17,3],[5,10,57],[4,15,38],[5,8,51],[5,12,58],[6,23,14],[7,9,6],[7,12,8],[8
+    ,3,55],[7,7,14],[7,0,10]],
+    2021:[[5,11,23],[3,22,59],[5,16,54],[4,21,35],[5,14,47],[5,18,52],[7,5,5],[7,14,54],[7,17,53
+    ],[8,9,39],[7,12,59],[7,5,57]],
+    2022:[[5,17,14],[4,4,51],[5,22,44],[5,3,20],[5,20,26],[6,0,26],[7,10,38],[7,20,29],[7,23,32]
+    ,[8,15,22],[7,18,46],[7,11,46]],
+    2023:[[5,23,5],[4,10,43],[6,4,36],[5,9,13],[6,2,19],[6,6,18],[7,16,31],[8,2,23],[8,5,27],[8,
+    21,16],[8,0,36],[7,17,33]],
+    2024:[[6,4,49],[4,16,27],[5,10,23],[4,15,2],[5,8,10],[5,12,10],[6,22,20],[7,8,9],[7,11,11],[
+    8,3,0],[7,6,20],[6,23,17]],
+    2025:[[5,10,33],[3,22,10],[5,16,7],[4,20,49],[5,13,57],[5,17,57],[7,4,5],[7,13,52],[7,16,52]
+    ,[8,8,41],[7,12,4],[7,5,5]],
+    2026:[[5,16,23],[4,4,2],[5,21,59],[5,2,40],[5,19,49],[5,23,48],[7,9,57],[7,19,43],[7,22,41],
+    [8,14,29],[7,17,52],[7,10,53]],
+    2027:[[5,22,10],[4,9,46],[6,3,40],[5,8,18],[6,1,25],[6,5,26],[7,15,37],[8,1,27],[8,4,28],[8,
+    20,17],[7,23,39],[7,16,38]],
+    2028:[[6,3,55],[4,15,31],[5,9,25],[4,14,3],[5,7,12],[5,11,16],[6,21,30],[7,7,21],[7,10,22],[
+    8,2,9],[7,5,27],[6,22,25]],
+    2029:[[5,9,42],[3,21,21],[5,15,18],[4,19,58],[5,13,8],[5,17,10],[7,3,22],[7,13,12],[7,16,12]
+    ,[8,7,58],[7,11,17],[7,4,14]],
+    2030:[[5,15,31],[4,3,8],[5,21,3],[5,1,41],[5,18,46],[5,22,45],[7,8,55],[7,18,47],[7,21,53],[
+    8,13,45],[7,17,9],[7,10,8]],
+    2031:[[5,21,23],[4,8,58],[6,2,51],[5,7,28],[6,0,35],[6,4,36],[7,14,49],[8,0,43],[8,3,50],[8,
+    19,43],[7,23,6],[7,16,3]],
+    2032:[[6,3,16],[4,14,49],[5,8,40],[4,13,18],[5,6,26],[5,10,28],[6,20,41],[7,6,33],[7,9,38],[
+    8,1,30],[7,4,54],[6,21,53]],
+    2033:[[5,9,8],[3,20,42],[5,14,32],[4,19,8],[5,12,14],[5,16,13],[7,2,25],[7,12,16],[7,15,20],
+    [8,7,14],[7,10,41],[7,3,45]],
+    2034:[[5,15,5],[4,2,41],[5,20,32],[5,1,6],[5,18,9],[5,22,7],[7,8,18],[7,18,9],[7,21,14],[8,1
+    3,7],[7,16,34],[7,9,37]],
+    2035:[[5,20,56],[4,8,32],[6,2,22],[5,6,54],[5,23,55],[6,3,51],[7,14,1],[7,23,54],[8,3,3],[8,
+    18,58],[7,22,24],[7,15,26]],
+    2036:[[6,2,44],[4,14,20],[5,8,12],[4,12,46],[5,5,49],[5,9,47],[6,19,58],[7,5,49],[7,8,55],[8
+    ,0,49],[7,4,15],[6,21,16]],
+    2037:[[5,8,34],[3,20,12],[5,14,6],[4,18,44],[5,11,49],[5,15,47],[7,1,55],[7,11,43],[7,14,46]
+    ,[8,6,38],[7,10,4],[7,3,7]],
+    2038:[[5,14,27],[4,2,4],[5,19,56],[5,0,29],[5,17,31],[5,21,26],[7,7,33],[7,17,21],[7,20,26],
+    [8,12,22],[7,15,51],[7,8,56]],
+    2039:[[5,20,17],[4,7,53],[6,1,43],[5,6,16],[5,23,18],[6,3,16],[7,13,26],[7,23,18],[8,2,24],[
+    8,18,17],[7,21,43],[7,14,45]],
+    2040:[[6,2,4],[4,13,40],[5,7,31],[4,12,6],[5,5,9],[5,9,8],[6,19,19],[7,5,10],[7,8,14],[8,0,6
+    ],[7,3,29],[6,20,30]],
+    2041:[[5,7,48],[3,19,25],[5,13,18],[4,17,53],[5,10,55],[5,14,50],[7,0,59],[7,10,49],[7,13,54
+    ],[8,5,47],[7,9,13],[7,2,16]],
+    2042:[[5,13,35],[4,1,13],[5,19,6],[4,23,41],[5,16,43],[5,20,38],[7,6,47],[7,16,39],[7,19,46]
+    ,[8,11,41],[7,15,8],[7,8,9]],
+    2043:[[5,19,25],[4,6,59],[6,0,48],[5,5,20],[5,22,22],[6,2,18],[7,12,28],[7,22,21],[8,1,30],[
+    8,17,28],[7,20,56],[7,13,57]],
+    2044:[[6,1,13],[4,12,44],[5,6,32],[4,11,3],[5,4,6],[5,8,4],[6,18,16],[7,4,9],[7,7,17],[7,23,
+    13],[7,2,42],[6,19,45]],
+    2045:[[5,7,3],[3,18,36],[5,12,25],[4,16,57],[5,10,0],[5,13,57],[7,0,8],[7,10,0],[7,13,6],[8,
+    5,1],[7,8,30],[7,1,36]],
+    2046:[[5,12,56],[4,0,31],[5,18,18],[4,22,45],[5,15,41],[5,19,32],[7,5,40],[7,15,33],[7,18,43
+    ],[8,10,43],[7,14,14],[7,7,21]],
+    2047:[[5,18,42],[4,6,18],[6,0,5],[5,4,33],[5,21,29],[6,1,21],[7,11,31],[7,21,26],[8,0,38],[8
+    ,16,38],[7,20,7],[7,13,11]],
+    2048:[[6,0,29],[4,12,5],[5,5,54],[4,10,25],[5,3,25],[5,7,18],[6,17,27],[7,3,19],[7,6,28],[7,
+    22,27],[7,1,57],[6,19,1]],
+    2049:[[5,6,19],[3,17,53],[5,11,43],[4,16,14],[5,9,13],[5,13,4],[6,23,9],[7,8,58],[7,12,6],[8
+    ,4,5],[7,7,39],[7,0,47]],
+    2050:[[5,12,8],[3,23,44],[5,17,33],[4,22,3],[5,15,2],[5,18,55],[7,5,2],[7,14,53],[7,18,1],[8
+    ,10,0],[7,13,34],[7,6,42]]
+  };
+  // ===== 农历（1900-2100 标准查表法，已用 2018-2033 春节 / 中秋 / 端午 / 闰月核对）=====
+  var LUNAR_INFO = [
+0x04bd8,0x04ae0,0x0a570,0x054d5,0x0d260,0x0d950,0x16554,0x056a0,0x09ad0,0x055d2,
+0x04ae0,0x0a5b6,0x0a4d0,0x0d250,0x1d255,0x0b540,0x0d6a0,0x0ada2,0x095b0,0x14977,
+0x04970,0x0a4b0,0x0b4b5,0x06a50,0x06d40,0x1ab54,0x02b60,0x09570,0x052f2,0x04970,
+0x06566,0x0d4a0,0x0ea50,0x06e95,0x05ad0,0x02b60,0x186e3,0x092e0,0x1c8d7,0x0c950,
+0x0d4a0,0x1d8a6,0x0b550,0x056a0,0x1a5b4,0x025d0,0x092d0,0x0d2b2,0x0a950,0x0b557,
+0x06ca0,0x0b550,0x15355,0x04da0,0x0a5b0,0x14573,0x052b0,0x0a9a8,0x0e950,0x06aa0,
+0x0aea6,0x0ab50,0x04b60,0x0aae4,0x0a570,0x05260,0x0f263,0x0d950,0x05b57,0x056a0,
+0x096d0,0x04dd5,0x04ad0,0x0a4d0,0x0d4d4,0x0d250,0x0d558,0x0b540,0x0b6a0,0x195a6,
+0x095b0,0x049b0,0x0a974,0x0a4b0,0x0b27a,0x06a50,0x06d40,0x0af46,0x0ab60,0x09570,
+0x04af5,0x04970,0x064b0,0x074a3,0x0ea50,0x06b58,0x055c0,0x0ab60,0x096d5,0x092e0,
+0x0c960,0x0d954,0x0d4a0,0x0da50,0x07552,0x056a0,0x0abb7,0x025d0,0x092d0,0x0cab5,
+0x0a950,0x0b4a0,0x0baa4,0x0ad50,0x055d9,0x04ba0,0x0a5b0,0x15176,0x052b0,0x0a930,
+0x07954,0x06aa0,0x0ad50,0x05b52,0x04b60,0x0a6e6,0x0a4e0,0x0d260,0x0ea65,0x0d530,
+0x05aa0,0x076a3,0x096d0,0x04afb,0x04ad0,0x0a4d0,0x1d0b6,0x0d250,0x0d520,0x0dd45,
+0x0b5a0,0x056d0,0x055b2,0x049b0,0x0a577,0x0a4b0,0x0aa50,0x1b255,0x06d20,0x0ada0,
+0x14b63,0x09370,0x049f8,0x04970,0x064b0,0x168a6,0x0ea50,0x06b20,0x1a6c4,0x0aae0,
+0x0a2e0,0x0d2e3,0x0c960,0x0d557,0x0d4a0,0x0da50,0x05d55,0x056a0,0x0a6d0,0x055d4,
+0x052d0,0x0a9b8,0x0a950,0x0b4a0,0x0b6a6,0x0ad50,0x055a0,0x0aba4,0x0a5b0,0x052b0,
+0x0b273,0x06930,0x07337,0x06aa0,0x0ad50,0x14b55,0x04b60,0x0a570,0x054e4,0x0d160,
+0x0e968,0x0d520,0x0daa0,0x16aa6,0x056d0,0x04ae0,0x0a9d4,0x0a2d0,0x0d150,0x0f252,
+0x0d520];
+  var CN_DAY = ["", "初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初
+  十",
+                "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
+                "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十"];
+  var CN_MON = ["", "正", "二", "三", "四", "五", "六", "七", "八", "九", "十", "冬", "腊"];
+  function lLeapMonth(y) { return LUNAR_INFO[y - 1900] & 0xf; }
+  function lLeapDays(y) { return lLeapMonth(y) ? ((LUNAR_INFO[y - 1900] & 0x10000) ? 30 : 29) : 
+  0; }
+  function lMonthDays(y, m) { return (LUNAR_INFO[y - 1900] & (0x10000 >> m)) ? 30 : 29; }
+  function lYearDays(y) {
+    var sum = 348;
+    for (var i = 0x8000; i > 0x8; i >>= 1) sum += (LUNAR_INFO[y - 1900] & i) ? 1 : 0;
+    return sum + lLeapDays(y);
+  }
+  // 公历 -> 农历，返回 { y: 农历年, text: "农历八月十九" }
+  function lunarInfo(date) {
+    var y = date.getUTCFullYear();
+    if (y < 1900 || (y - 1900) >= LUNAR_INFO.length) return { y: y, m: 0, d: 0, leap: false, tex
+    t: "" };
+    var offset = (Date.UTC(y, date.getUTCMonth(), date.getUTCDate()) - Date.UTC(1900, 0, 31)) / 
+    86400000;
+    var i, temp = 0;
+    for (i = 1900; i < 2101 && offset > 0; i++) { temp = lYearDays(i); offset -= temp; }
+    if (offset < 0) { offset += temp; i--; }
+    var year = i, leap = lLeapMonth(year), isLeap = false, j;
+    for (j = 1; j < 13 && offset > 0; j++) {
+      if (leap > 0 && j === leap + 1 && !isLeap) { --j; isLeap = true; temp = lLeapDays(year); }
+      else { temp = lMonthDays(year, j); }
+      if (isLeap && j === leap + 1) isLeap = false;
+      offset -= temp;
+    }
+    if (offset === 0 && leap > 0 && j === leap + 1) {
+      if (isLeap) { isLeap = false; } else { isLeap = true; --j; }
+    }
+    if (offset < 0) { offset += temp; --j; }
+    return { y: year, m: j, d: offset + 1, leap: isLeap,
+      text: "农历" + (isLeap ? "闰" : "") + CN_MON[j] + "月" + CN_DAY[offset + 1] };
+  }
+  function ganzhiYear(y) {
+    var i = (y - 4) % 10; if (i < 0) i += 10;
+    var j = (y - 4) % 12; if (j < 0) j += 12;
+    return GAN.charAt(i) + ZHI.charAt(j);
+  }
+  function jdn(y, m, d) {
+    var a = Math.floor((14 - m) / 12), y2 = y + 4800 - a, m2 = m + 12 * a - 3;
+    return d + Math.floor((153 * m2 + 2) / 5) + 365 * y2
+      + Math.floor(y2 / 4) - Math.floor(y2 / 100) + Math.floor(y2 / 400) - 32045;
+  }
+  function dayGanzhi(date) {
+    var i = (jdn(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()) + 49) % 60;
+    if (i < 0) i += 60;
+    return GAN.charAt(i % 10) + ZHI.charAt(i % 12);
+  }
+  // 节气表时刻为北京时间（UTC+8），转成 UTC 毫秒戳比较，与设备时区无关
+  function jieAtMs(y, m) {
+    var row = JIE[y];
+    if (!row || !row[m]) return null;
+    var a = row[m];
+    return Date.UTC(y, m, a[0], a[1], a[2], 0) - 28800000;
+  }
+  // date 为北京时间偏移后的 Date；nowUtc 为真实 UTC 毫秒
+  function ganzhiSolarYear(date, nowUtc) {
+    var y = date.getUTCFullYear(), lichun = jieAtMs(y, 1);
+    return (lichun !== null && nowUtc < lichun) ? y - 1 : y;
+  }
+  // 月建：寅=0、卯=1 …… 子=10、丑=11；月干由年干推得
+  function monthGanzhi(date, nowUtc) {
+    var y = date.getUTCFullYear(), m = date.getUTCMonth(), jie = jieAtMs(y, m);
+    if (jie === null) return "";
+    var order = (nowUtc >= jie) ? ((m + 11) % 12) : ((m + 10) % 12);
+    var solarYear = ganzhiSolarYear(date, nowUtc);
+    var yearStem = ((solarYear - 4) % 10 + 10) % 10;
+    var stem = (yearStem * 2 + 2 + order) % 10;
+    return GAN.charAt(stem) + ZHI.charAt((order + 2) % 12) + "月";
+  }
+  function shichen(h) {
+    return ZHI.charAt(Math.floor((h + 1) / 2) % 12) + "时";
+  }
+  function baziLine(bjDate, nowUtc) {
+    var li = lunarInfo(bjDate);
+    var parts = [ganzhiYear(ganzhiSolarYear(bjDate, nowUtc)) + "年"];
+    if (!li.text) {
+      return parts[0] + " · " + shichen(bjDate.getUTCHours());
+    }
+    var mg = monthGanzhi(bjDate, nowUtc);
+    if (mg) parts.push(mg);
+    parts.push(dayGanzhi(bjDate) + "日 · " + shichen(bjDate.getUTCHours()));
+    return parts.join(" ");
+  }
+  // 农历月/日转汉字：正月用“正”，日从初一/十一...
+  function cnNumber(n) {
+    var d = "", digits = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    if (n === 0) return "正";
+    if (n <= 10) return n === 10 ? "十" : digits[n];
+    if (n < 20) return "十" + digits[n - 10];
+    if (n === 20) return "二十";
+    if (n < 30) return "二十" + digits[n - 20];
+    return "三十";
+  }
+  function lunarDayLine(date) {
+    var li = lunarInfo(date);
+    if (!li.text) return "";
+    var leap = li.leap ? "闰" : "";
+    return "农历" + leap + cnNumber(li.m) + "月" + cnNumber(li.d) + "日（" + leap
+      + CN_MON[li.m] + "月" + CN_DAY[li.d] + "）";
+  }
+  // ===== 外观配置：可被 /clock.json 覆盖，配置文件见 assets/clock/clock.json =====
+  // 颜色键：任意 CSS 颜色都认，#rrggbb / rgb() / rgba() / 英文色名均可
+  var COLORS = {
+    bg: "#05080c",                    // 整屏底色
+    card: "#131b24",                  // 数字卡片（静止的那半张）
+    flap: "#16202b",                  // 翻动的那半张，略亮一点做层次
+    digit: "#eaf3ff",                 // 数字颜色
+    glow: "rgba(120,190,255,0.20)",   // 数字外发光，填 none 表示不发光
+    colon: "#eaf3ff",                 // 中间两个圆点（与数字同色）
+    top: "#eaf3ff",                   // 旧配置兼容项；实际跟随 digit
+    week: "#7f97ab",                  // 旧配置兼容项
+    date: "#7f97ab",                  // 旧配置兼容项
+    lunar: "#eaf3ff",                 // 旧配置兼容项；实际跟随 digit
+    status: "#45606f",                // 最底下那行对时状态
+    statusKey: "#6f93a8"              // 状态行里高亮词（已同步/来源）的颜色
+  };
+  // 字号键：单位一律是 vw（1 = 屏宽的 1%）。
+  // digit = 六位数字（时:分:秒）的字号，卡片与冒号按它等比缩放；
+  // top / lunar = 顶部日期行、时间下方干支行的起始字号，实际会按屏宽自动收缩。
+  var SIZES = { digit: 24.3, top: 8.0, lunar: 6.4, status: 1.25 };
+  // 其余部件的尺寸相对 digit 的比例（沿用 22.3vw 卡片 / 31vw 高的原设计）
+  var RATIO = {
+    cardW: 22.3 / 37, cardH: 31 / 37, gap: 0.5 / 37, colonW: 4.6 / 37,
+    dot: 3.4 / 37, dotGap: 3.6 / 37, radius: 0.75 / 37, glow: 2 / 37,
+    underGap: 1.8 / 37, statusBottom: 1.6 / 37
+  };
+  // 安卓 2.3 的 WebKit(533) 不认 vw/vh 单位；检测不到就整页换成 px 计算，
+  // 所有尺寸都是 applyStyle 动态生成的，换算对了照样满屏
+  var UNIT = "vw";
+  (function () {
+    try {
+      var d = document.createElement("div");
+      d.style.width = "1vw";
+      if (d.style.width !== "1vw") { UNIT = "px"; return; }
+      d.style.height = "0px";
+      document.body.appendChild(d);
+      if (!d.offsetWidth) UNIT = "px";
+      document.body.removeChild(d);
+    } catch (e) { UNIT = "px"; }
+  })();
+  function vw(v) {
+    var n = (UNIT === "vw") ? v : (v * window.innerWidth / 100);
+    return (Math.round(n * 1000) / 1000) + UNIT;
+  }
+  function applyStyle() {
+    var d = SIZES.digit;
+    var cardW = d * RATIO.cardW, cardH = d * RATIO.cardH, gap = d * RATIO.gap;
+    var colonW = d * RATIO.colonW, dot = d * RATIO.dot, dotGap = d * RATIO.dotGap;
+    var radius = d * RATIO.radius;
+    var glowCss = (COLORS.glow && COLORS.glow !== "none")
+      ? "text-shadow:0 0 " + vw(d * RATIO.glow) + " " + COLORS.glow
+      : "text-shadow:none";
+    var css = [
+      "body{background:" + COLORS.bg + "}",
+      ".digit{width:" + vw(cardW) + ";height:" + vw(cardH) + ";margin:0 " + vw(gap)
+        + ";font-size:" + vw(d) + ";line-height:" + vw(cardH) + "}",
+      ".half{background:" + COLORS.card + "}",
+      ".half.top{border-radius:" + vw(radius) + " " + vw(radius) + " 0 0}",
+      ".half.bottom{border-radius:0 0 " + vw(radius) + " " + vw(radius) + "}",
+      ".flap,.flap2{background:" + COLORS.flap + "}",
+      ".half .txt,.flap .txt,.flap2 .txt{height:" + vw(cardH) + ";line-height:" + vw(cardH)
+        + ";color:" + COLORS.digit + ";" + glowCss + "}",
+      ".colon{width:" + vw(colonW) + ";height:" + vw(cardH)
+        + ";padding-top:" + vw((cardH - (2 * dot + dotGap)) / 2) + "}",
+      ".colon i{width:" + vw(dot) + ";height:" + vw(dot) + ";background:" + COLORS.colon + "}",
+      ".colon i + i{margin-top:" + vw(dotGap) + "}",
+      "#top{font-size:" + vw(SIZES.top) + ";color:" + COLORS.digit + "}",
+      "#topBox{letter-spacing:" + vw(0.1) + "}",
+      "#topBox > span + span{margin-left:" + vw(3.2) + "}",
+      "#lunarLine{font-size:" + vw(SIZES.lunar) + ";color:" + COLORS.digit + "}",
+      "#lunarBox{letter-spacing:" + vw(0.12) + "}",
+      "#lunarDay{font-size:" + vw(SIZES.lunar) + ";color:" + COLORS.digit + "}",
+      "#lunarDayBox{letter-spacing:" + vw(0.12) + "}",
+      "#status{letter-spacing:" + vw(0.08) + "}",
+      "#status b{color:" + COLORS.statusKey + "}",
+      "#status{font-size:" + vw(SIZES.status) + ";bottom:" + vw(d * RATIO.statusBottom)
+        + ";color:" + COLORS.status + "}"
+    ].join("\n");
+    document.getElementById("dyn").textContent = css;
+    fitTop();
+    fitLunar();
+    layout();
+  }
+  // 顶部日期 / 中间翻牌 / 下方干支三段的垂直排布
+  function layout() {
+    var stage = document.getElementById("stage");
+    var clock = document.getElementById("clock");
+    var topLine = document.getElementById("top");
+    var lunar = document.getElementById("lunarLine");
+    var lunarDay = document.getElementById("lunarDay");
+    if (!stage || !clock || !topLine || !lunar || !lunarDay) return;
+    var px = window.innerWidth / 100;
+    var topY = Math.round(1.6 * px);
+    topLine.style.top = topY + "px";
+    var gap1 = Math.round(2.0 * px);
+    var gap2 = Math.round(1.8 * px);
+    var areaTop = topY + topLine.offsetHeight + gap1;
+    var areaBottom = window.innerHeight - Math.round(3.6 * px);
+    var gap3 = Math.round(1.0 * px);
+    var middleH = clock.offsetHeight + gap2 + lunar.offsetHeight
+      + gap3 + lunarDay.offsetHeight;
+    var y = Math.round(areaTop + (areaBottom - areaTop - middleH) / 2);
+    if (!isFinite(y) || y < areaTop) y = areaTop;
+    clock.style.top = y + "px";
+    lunar.style.top = (y + clock.offsetHeight + gap2) + "px";
+    lunarDay.style.top = (y + clock.offsetHeight + gap2 + lunar.offsetHeight + gap3) + "px";
+  }
+  // 自检：把关键元素实测位置塞进 console，App 转发到 logcat（TAG=FlipClockWeb）
+  function diag(tag) {
+    try {
+      var out = ["[clock] v" + PAGE_VERSION + " " + tag];
+      out.push("win=" + window.innerWidth + "x" + window.innerHeight);
+      out.push("engine=" + (OLD_ENGINE ? "old" : "modern"));
+      var ids = ["stage", "top", "clock", "lunarLine", "d0", "d2", "d4"];
+      for (var i = 0; i < ids.length; i++) {
+        var el = document.getElementById(ids[i]);
+        if (!el) { out.push(ids[i] + "=null"); continue; }
+        var r = el.getBoundingClientRect();
+        out.push(ids[i] + "=" + Math.round(r.left) + "," + Math.round(r.top) + " "
+          + Math.round(r.width) + "x" + Math.round(r.height));
+      }
+      var t0 = document.getElementById("d0");
+      if (t0) {
+        var dv = t0.getElementsByTagName("div");
+        out.push("d0.div=" + dv.length);
+        if (dv.length > 1) {
+          var cs = window.getComputedStyle(dv[1]);
+          out.push("d0txt=" + dv[1].textContent + " vis:" + cs.visibility
+            + " fs:" + cs.fontSize + " color:" + cs.color);
+        }
+      }
+      var dyn = document.getElementById("dyn");
+      if (dyn) out.push("dyn=" + dyn.textContent.length + "B");
+      console.log(out.join(" | "));
+    } catch (e) { console.log("[clock] diag err " + e); }
+  }
+  // 顶部日期行按屏幕宽度尽量撑满，留 5% 边距防止老内核少量字宽误差
+  function fitTop() {
+    var box = document.getElementById("topBox");
+    var topLine = document.getElementById("top");
+    if (!box || !topLine) return;
+    var f = SIZES.top, avail = window.innerWidth * 0.95, guard = 0;
+    topLine.style.fontSize = vw(f);
+    while (box.offsetWidth > avail && f > 2.2 && guard++ < 80) {
+      f -= 0.1;
+      topLine.style.fontSize = vw(f);
+    }
+  }
+  // 时间下方干支行同样按需收缩；正常 1280 宽时保持约 5vw
+  function fitLunar() {
+    var b1 = document.getElementById("lunarBox");
+    var b2 = document.getElementById("lunarDayBox");
+    var l1 = document.getElementById("lunarLine");
+    var l2 = document.getElementById("lunarDay");
+    if (!b1 || !b2 || !l1 || !l2) return;
+    var f = SIZES.lunar, avail = window.innerWidth * 0.95, guard = 0;
+    // 农历月日那行比干支行再小三分之一
+    var DAY_RATIO = 2 / 3;
+    var apply = function (v) {
+      l1.style.fontSize = vw(v);
+      l2.style.fontSize = vw(v * DAY_RATIO);
+    };
+    apply(f);
+    while ((b1.offsetWidth > avail || b2.offsetWidth > avail)
+        && f > 2.0 && guard++ < 60) {
+      f -= 0.1;
+      apply(f);
+    }
+  }
+  function mergeInto(target, src) {
+    if (!src) return;
+    for (var k in src) {
+      if (!src.hasOwnProperty(k) || !target.hasOwnProperty(k)) continue;
+      var v = src[k];
+      if (v === null || v === undefined || v === "") continue;
+      if (typeof v === "number") { if (isFinite(v) && v > 0) target[k] = v; }
+      else target[k] = String(v).replace(/^\s+|\s+$/g, "");
+    }
+  }
+  function loadTheme() {
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "/clock.json?t=" + Date.now(), true);
+    xhr.timeout = 6000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      if (xhr.status === 200) {
+        try {
+          var cfg = JSON.parse(xhr.responseText);
+          mergeInto(COLORS, cfg.colors);
+          mergeInto(SIZES, cfg.sizes);
+          mergeInto(COLORS, cfg);   // 也允许把颜色直接写在最外层
+          if (cfg.colors && cfg.colors.status && !cfg.colors.statusKey) COLORS.statusKey = COLOR
+          S.status;
+        } catch (e) { }
+      }
+      applyStyle();
+    };
+    try { xhr.send(null); } catch (e) { applyStyle(); }
+  }
+  var baseLocal = 0;      // 对时那一刻的本机时间
+  var baseServer = 0;     // 对时那一刻的 UTC 时间（epoch ms）
+  var synced = false;
+  var lastSyncAt = 0;
+  var src = "";
+  var tz = "";
+  var tzOffsetMin = -new Date().getTimezoneOffset();
+  var hour12 = false;
+  var calibratedNow = false;
+  var ntpEnabledNow = true;
+  function now() {
+    if (!synced) return Date.now();
+    return baseServer + (Date.now() - baseLocal);
+  }
+  // 显示用时区：把时间戳加上目标时区偏移后用 UTC 字段读取，彻底不受设备时区干扰
+  function dispDate() {
+    return new Date(now() + tzOffsetMin * 60000);
+  }
+  // 农历/节气/干支专用：固定北京时间（UTC+8）偏移
+  function beijingDate() {
+    return new Date(now() + 8 * 3600000);
+  }
+  function hourOf(s) {
+    var h = s.getUTCHours();
+    if (hour12) { h = h % 12; if (h === 0) h = 12; }
+    return h;
+  }
+  function weekSuffix() {
+    if (!hour12) return "";
+    return (dispDate().getUTCHours() >= 12) ? " · 下午" : " · 上午";
+  }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function mkDigit(el) {
+    el.innerHTML = "";
+    var top = document.createElement("div");   top.className = "half top";
+    var bottom = document.createElement("div"); bottom.className = "half bottom";
+    var flap = document.createElement("div");   flap.className = "flap gone";
+    var flap2 = document.createElement("div");  flap2.className = "flap2 gone";
+    var tt = document.createElement("div"); tt.className = "txt";
+    var bt = document.createElement("div"); bt.className = "txt";
+    var ft = document.createElement("div"); ft.className = "txt";
+    var f2 = document.createElement("div"); f2.className = "txt";
+    top.appendChild(tt); bottom.appendChild(bt);
+    flap.appendChild(ft); flap2.appendChild(f2);
+    el.appendChild(top); el.appendChild(bottom); el.appendChild(flap); el.appendChild(flap2);
+    return { el: el, top: tt, bottom: bt, flap: flap, ft: ft, flap2: flap2, f2: f2, value: "" };
+  }
+  function setDigit(d, ch, instant) {
+    if (d.value === ch) return;
+    var old = d.value;
+    d.value = ch;
+    if (!old || instant) {
+      d.top.textContent = ch;
+      d.bottom.textContent = ch;
+      d.flap.className = "flap gone";
+      d.flap2.className = "flap2 gone";
+      setT(d.flap, 0);
+      setT(d.flap2, 90);
+      return;
+    }
+    // 阶段一：旧数字上半张向下翻
+    d.top.textContent = ch;
+    d.ft.textContent = old;
+    d.flap.className = "flap";
+    setT(d.flap, 0);
+    d.flap2.className = "flap2 gone";
+    void d.flap.offsetHeight;
+    d.flap.className = "flap go";
+    setT(d.flap, -90);
+    var token = ch + ":" + Date.now();
+    d.el.setAttribute("data-token", token);
+    setTimeout(function () {
+      if (d.el.getAttribute("data-token") !== token) return;
+      d.flap.className = "flap gone";
+      setT(d.flap, 0);
+      // 阶段二：新数字下半张从上方展开
+      d.f2.textContent = ch;
+      d.flap2.className = "flap2";
+      setT(d.flap2, 90);
+      void d.flap2.offsetHeight;
+      d.flap2.className = "flap2 go";
+      setT(d.flap2, 0);
+      setTimeout(function () {
+        if (d.el.getAttribute("data-token") !== token) return;
+        d.bottom.textContent = ch;
+        d.flap2.className = "flap2 gone";
+        setT(d.flap2, 90);
+      }, 280);
+    }, 280);
+  }
+  var digits = [];
+  var pending = [];
+  function build() {
+    for (var i = 0; i < 6; i++) digits.push(mkDigit(document.getElementById("d" + i)));
+    var s = dispDate();
+    var hh = pad(hourOf(s)) + pad(s.getUTCMinutes()) + pad(s.getUTCSeconds());
+    for (var j = 0; j < 6; j++) setDigit(digits[j], hh.charAt(j), true);
+    renderTexts(true);
+  }
+  function renderDigits(str) {
+    for (var i = 0; i < 6; i++) {
+      var d = digits[i];
+      if (d.value !== str.charAt(i)) setDigit(d, str.charAt(i), false);
+    }
+  }
+  var underDirty = false;
+  function setText(id, text) {
+    var el = document.getElementById(id);
+    if (el && el.textContent !== text) { el.textContent = text; underDirty = true; }
+  }
+  function renderTexts(force) {
+    var s = dispDate();
+    setText("topDate", s.getUTCFullYear() + " 年 " + (s.getUTCMonth() + 1) + " 月 " + s.getUTCDa
+    te() + " 日");
+    setText("topWeek", WEEK[s.getUTCDay()] + weekSuffix());
+    var bj = beijingDate();
+    setText("lunarBox", baziLine(bj, now()));
+    setText("lunarDayBox", lunarDayLine(bj));
+    if (underDirty || force) {
+      underDirty = false;
+      fitTop();
+      fitLunar();
+      layout();
+    }
+  }
+  function tick() {
+    var s = dispDate();
+    renderDigits(pad(hourOf(s)) + pad(s.getUTCMinutes()) + pad(s.getUTCSeconds()));
+    renderTexts(false);
+    var delay = 1000 - (Date.now() % 1000);
+    if (delay < 40) delay = 40;
+    setTimeout(tick, delay);
+  }
+  var statusBase = document.getElementById("status").innerHTML;
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function renderStatus() {
+    document.getElementById("status").innerHTML = statusBase;
+  }
+  function showStatus(text) {
+    statusBase = text;
+    renderStatus();
+  }
+  window.__refreshStatus = renderStatus;
+  window.__refreshTime = function () { syncTime(false); };
+  window.__reloadTheme = function () { loadTheme(); };
+  function fmtLastSync(ms) {
+    if (!ms) return "";
+    var d = new Date(ms + tzOffsetMin * 60000);
+    return pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()) + ":" + pad(d.getUTCSeconds());
+  }
+  function syncTime(first) {
+    if (syncingXhr) return;
+    syncingXhr = true;
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "/__time?t=" + Date.now(), true);
+    xhr.timeout = 8000;
+    var wd = setTimeout(function () {
+      if (syncingXhr) {
+        syncingXhr = false;
+        try { xhr.abort(); } catch (e) { }
+        if (!synced) setBadge(true, "未校准");
+        showStatus("读取校时状态超时，暂用本机系统时间");
+      }
+    }, 10000);
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      clearTimeout(wd);
+      syncingXhr = false;
+      if (xhr.status === 200) {
+        try {
+          var data = JSON.parse(xhr.responseText);
+          baseServer = data.now;
+          baseLocal = Date.now();
+          synced = true;
+          lastSyncAt = Date.now();
+          src = data.source || "";
+          tz = data.tz || "";
+          if (typeof data.tzOffsetMin === "number" && isFinite(data.tzOffsetMin)) tzOffsetMin = 
+          data.tzOffsetMin;
+          hour12 = (data.hour12 === true);
+          calibratedNow = (data.calibrated === true);
+          ntpEnabledNow = (typeof data.ntpEnabled === "boolean") ? data.ntpEnabled : (data.messa
+          ge || "").indexOf("已关闭") < 0;
+          var msg = data.message || "";
+          if (calibratedNow) {
+            setBadge(false);
+            showStatus("NTP 校时 <b>已同步</b> · 来源 " + shortSrc(src)
+              + (data.lastSuccessAt ? " · 上次同步 " + fmtLastSync(data.lastSuccessAt) : "")
+              + " · 农历按北京时间");
+          } else if (!ntpEnabledNow) {
+            setBadge(false);
+            showStatus("时间来源 <b>本机系统时间</b> · NTP 校时已关闭（点屏幕右上角齿轮可设置）
+            ");
+          } else {
+            var errShort = data.shortError || "";
+            setBadge(true, data.syncing ? "校时中" : "未校准");
+            showStatus("NTP 校时 <b>" + (data.syncing ? "同步中" : "未校准") + "</b> · 暂用本机
+            系统时间"
+              + (errShort && !data.syncing ? " · " + escHtml(errShort) : "") + " · 农历按北京
+              时间");
+          }
+          renderTexts(true);
+          var ds = dispDate();
+          renderDigits(pad(hourOf(ds)) + pad(ds.getUTCMinutes()) + pad(ds.getUTCSeconds()));
+        } catch (e) {
+          if (!synced) { setBadge(true, "未校准"); calibratedNow = false; }
+          showStatus("对时数据解析失败，暂用本机系统时间");
+        }
+      } else {
+        if (!synced) setBadge(true, "未校准");
+        showStatus("时间服务暂不可用（" + xhr.status + "），使用本机系统时间");
+      }
+    };
+    xhr.ontimeout = function () {
+      syncingXhr = false;
+      showStatus("读取校时状态超时，暂用本机系统时间");
+    };
+    xhr.onerror = function () {
+      syncingXhr = false;
+      showStatus("读取校时状态失败，暂用本机系统时间");
+    };
+    try { xhr.send(null); } catch (e) { syncingXhr = false; }
+  }
+  var syncingXhr = false;
+  var lastBadgeKey = "";
+  function setBadge(on, label) {
+    var el = document.getElementById("uncalDot");
+    if (!el) return;
+    if (label) el.textContent = label;
+    el.style.display = on ? "block" : "none";
+    var key = (on ? "1" : "0") + "|" + (el.textContent || "");
+    if (key !== lastBadgeKey) {
+      lastBadgeKey = key;
+      try { console.log("[clock] uncalibrated=" + (on ? "1" : "0")); } catch (e) { }
+    }
+  }
+  function shortSrc(u) {
+    if (!u) return "未知";
+    return u.replace(/^NTP\s+/i, "");
+  }
+  document.addEventListener("touchstart", function (e) { e.preventDefault(); });
+  document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
+  build();
+  applyStyle();
+  layout();
+  loadTheme();
+  renderStatus();
+  syncTime(true);
+  tick();
+  diag("after-build");
+  setTimeout(function () { layout(); diag("t+1500"); }, 1500);
+  window.addEventListener("resize", function () {
+    applyStyle();
+    layout();
+    setTimeout(function () { diag("after-resize"); }, 400);
+  });
+  setInterval(function () { syncTime(false); }, 60 * 1000);
+  setInterval(loadTheme, 60 * 1000);
+  setInterval(renderStatus, 30 * 1000);
+})();
+</script>
+</body>
+</html>

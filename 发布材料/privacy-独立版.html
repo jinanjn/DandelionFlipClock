@@ -1,0 +1,63 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>隐私政策 - 蒲公英翻页时钟</title><style>
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#f5f7fa;color:#1f2d3d;line-height:1.75;margin:0;padding:0}
+.bar{background:#0e1622;color:#fff;padding:16px 24px;font-size:15px}
+.bar a{color:#8fd3ff;text-decoration:none}
+.wrap{max-width:860px;margin:28px auto;padding:32px 40px;background:#fff;border-radius:12px;box-shadow:0 2px 14px rgba(20,40,70,.06)}
+h1{font-size:26px;color:#0e2a47;border-bottom:2px solid #e6eef8;padding-bottom:12px}
+h2{font-size:20px;color:#0e2a47;margin-top:30px}
+h3{font-size:16px;color:#1a3a5c}
+blockquote{background:#f0f6fc;border-left:4px solid #3a86d8;margin:16px 0;padding:10px 16px;color:#335}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
+th,td{border:1px solid #dde6f0;padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#f0f5fb}
+code{background:#eef2f7;padding:2px 5px;border-radius:4px;font-family:Consolas,Menlo,monospace;font-size:90%;word-break:break-all}
+@media(max-width:640px){.wrap{margin:12px;padding:20px 16px}table{font-size:12px}}
+</style></head><body><div class="bar"><a href="index.html">← 返回蒲公英翻页时钟首页</a></div><div class="wrap"><h1>蒲公英翻页时钟 · 隐私政策</h1>
+<ul>
+<li>应用名称：蒲公英翻页时钟</li>
+</ul>
+<ul>
+<li>应用包名：<code>cn.dandelion.flipclock</code></li>
+</ul>
+<ul>
+<li>开发者/维护方：蒲公英中学（DandelionSchool）</li>
+</ul>
+<ul>
+<li>生效日期：2026-12-28</li>
+</ul>
+<p>本应用是一款简洁的本地翻页时钟工具，把用户隐私放在首位。我们承诺：<strong>不收集、不上传、不分享任何个人信息。</strong></p>
+<h2>1. 权限使用说明</h2>
+<p>本应用仅申请一项系统权限：</p>
+<ul>
+<li><code>INTERNET</code>（网络连接权限）：<strong>仅用于 NTP 网络校时</strong>。</li>
+</ul>
+<p>本应用不申请也不使用以下敏感权限：通讯录、短信、通话记录、相机、麦克风、精确/粗略位置、存储读写（无需读写外部存储）、设备标识（IMEI / Android ID / MAC）、悬浮窗、无障碍服务、设备管理员、默认桌面替换等。</p>
+<h2>2. 网络访问与数据流向</h2>
+<ul>
+<li>仅当你开启「启用 NTP 自动校时」时，应用会向你自行设置（或使用默认 <code>ntp.cnnic.cn</code>）的 NTP 服务器，通过 <strong>UDP 123 端口</strong>（或你在设置中指定的端口）发送标准的 48 字节 SNTP 时间查询报文，并读取服务器返回的标准时间。</li>
+</ul>
+<ul>
+<li>SNTP 请求报文中<strong>不包含</strong>你的姓名、位置、账号、设备型号、设备识别码或任何可识别身份的信息，也不会向你的 NTP 服务器发送除时间查询以外的任何内容。</li>
+</ul>
+<ul>
+<li>应用的时钟页面运行在一个与外部网络完全隔离的内置 WebView 沙箱中：所有外部 http/https 页面资源请求均被原生层拦截阻断，页面本身不会产生任何外网连接。</li>
+</ul>
+<ul>
+<li>历史校时配置与同步结果（如 NTP 开关状态、服务器地址、上次成功时间戳）仅保存在设备本地的应用私有存储（<code>SharedPreferences</code>）中，卸载应用后即由系统自动清除。</li>
+</ul>
+<h2>3. 第三方组件与统计</h2>
+<ul>
+<li>本应用<strong>不包含</strong>任何广告 SDK、统计/埋点 SDK、崩溃收集 SDK、推送 SDK 或第三方分析工具。</li>
+</ul>
+<ul>
+<li>农历/节气数据使用开源项目 <code>lunar-python</code>（MIT License）生成的离线查表数据，运行过程完全在本地计算，不发起任何历法数据请求。</li>
+</ul>
+<ul>
+<li>本应用不依赖 Google Play 服务。</li>
+</ul>
+<h2>4. 数据安全与未成年人</h2>
+<p>由于本应用设计上不收集、不传输、不存储任何个人信息，因此不存在个人信息泄露、滥用或被第三方追踪的风险。本应用适合包括中小学生在内的所有年龄段用户在校内及家庭环境使用。</p>
+<h2>5. 校时精度免责说明</h2>
+<p>NTP 协议本身不加密、不具备密码学身份认证，网络传输也可能存在延迟或被防火墙阻断。本应用的 NTP 校时结果仅用于日常时钟与历法显示参考，请勿用于金融交易、安全认证、法律证据或其他对时间精确性与安全性有严苛要求的场景。</p>
+<h2>6. 政策更新与联系</h2>
+<p>如未来版本功能变更导致本隐私政策调整，将在新版本发布说明中明确列出。对本政策有任何疑问，可通过蒲公英中学技术支持渠道反馈。</p></div></body></html>

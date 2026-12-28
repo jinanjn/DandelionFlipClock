@@ -1,0 +1,27 @@
+{
+  "_说明": "蒲公英翻页时钟默认外观配置（APK 内置默认主题）。App 内可直接在设置里切换预设配色，无需手动修改本文件。",
+  "_颜色写法": "支持 #rrggbb、#rgb、rgb(r,g,b)、rgba(r,g,b,a) 及英文颜色名；glow 填 none 表示关闭数字外发光。",
+  "_字号写法": "单位为 vw（屏宽百分比）。digit 控制六位数字与卡片整体大小（建议不超过 24.3），top 为顶部日期行，lunar 为下方干支与农历行。",
+
+  "colors": {
+    "bg": "#05080c",
+    "card": "#131b24",
+    "flap": "#16202b",
+    "digit": "#eaf3ff",
+    "glow": "rgba(120,190,255,0.20)",
+    "colon": "#eaf3ff",
+    "top": "#eaf3ff",
+    "week": "#7f97ab",
+    "date": "#7f97ab",
+    "lunar": "#eaf3ff",
+    "status": "#45606f",
+    "statusKey": "#6f93a8"
+  },
+
+  "sizes": {
+    "digit": 24.3,
+    "top": 8.0,
+    "lunar": 6.4,
+    "status": 1.25
+  }
+}

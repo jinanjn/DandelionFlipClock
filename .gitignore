@@ -1,0 +1,21 @@
+# 构建产物与中间目录
+build/
+dist/
+work/
+outputs/
+platform/
+
+# 签名密钥与密码（仅本机保留，切勿提交公开仓库）
+keystore/
+
+# 本地记忆与内部资料（不入公开仓库）
+.workbuddy/
+*.miora
+00-交接说明*.md
+source/
+发布材料/官网落地页/
+
+# 本地工具缓存
+*.log
+__pycache__/
+*.pyc
