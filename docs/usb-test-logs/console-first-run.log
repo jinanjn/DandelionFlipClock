@@ -1,0 +1,36 @@
+[14:30:45] ==== USB REAL TABLET TEST START (0123456789ABCDEF) ====
+[14:30:47] [0] clean install & permission check
+[14:31:03]   uninstall=Failure install=Performing Push Install
+	pkg: /data/local/tmp/DandelionFlipClock-v1.0.0-
+Success
+[14:31:03]   >>> PASS: clean_install_success Performing Push Install
+	pkg: /data/local/tmp/DandelionFlipClock-v1.0.0-
+Success
+[14:31:03]   permissions=['android.permission.INTERNET']
+[14:31:03]   >>> PASS: only_internet_permission ['android.permission.INTERNET']
+[14:31:03] [1] cold start & first NTP sync (Chromium 33 engine=old)
+[14:31:07]   am start: Starting: Intent { cmp=cn.dandelion.flipclock/.MainActivity } Status: ok Activity: cn.dandelion.flipclock/.MainActivity ThisTime: 472 TotalTime: 472 Complete
+[14:31:19]   mCurrentFocus: mCurrentFocus=Window{42205cb8 u0 com.reuse.base/com.reuse.base.MainActivity}
+[14:31:19]   >>> FAIL: app_in_foreground_after_launch mCurrentFocus=Window{42205cb8 u0 com.reuse.base/com.reuse.base.MainActivity}
+[14:31:20]   >>> PASS: first_ntp_sync_ok I/FlipClock( 7527): NTP sync OK host=ntp.cnnic.cn offsetMs=-3060 delayMs=10
+[14:31:20]   NTP log: I/FlipClock( 7527): NTP sync OK host=ntp.cnnic.cn offsetMs=-3060 delayMs=10
+[14:31:22]   [WARN] bad screenshot usb_sm108_01_first_launch_clock.png (0 bytes)
+[14:31:22] [2] gear open, no keyboard, theme + 12h visual effect, longpress gesture
+[14:31:22]   [guard] foreground is not app (mCurrentFocus=Window{42205cb8 u0 com.reuse.base/com.reuse.base.MainActivity}), bringing to front
+  [ui] parse fail: substring not found
+[14:31:38]   >>> FAIL: gear_opens_settings_no_keyboard open=False keyboard=False size=1280x800
+[14:31:40]   [WARN] bad screenshot usb_sm108_02_settings_open.png (0 bytes)
+  [ui] parse fail: substring not found
+  [ui] parse fail: substring not found
+  [ui] parse fail: substring not found
+  [WARN] not found to click: 暖橙复古
+  [ui] parse fail: substring not found
+[14:31:53]   12h switch checked attr before = ?
+Traceback (most recent call last):
+  File "D:\AIwork\翻页时钟apk\制作通用翻页时钟apk\tools\run_usb_tablet_test.py", line 427, in <module>
+    main()
+    ~~~~^^
+  File "D:\AIwork\翻页时钟apk\制作通用翻页时钟apk\tools\run_usb_tablet_test.py", line 216, in main
+    tap(SERIAL, sw12["cx"], sw12["cy"])
+                ~~~~^^^^^^
+TypeError: 'NoneType' object is not subscriptable

@@ -1,0 +1,54 @@
+[15:10:03] clean reinstall for part2: Performing Push Install 	pkg: /data/local/tmp/DandelionFlipClock-v1.0.0- Success
+[15:10:17] [4] illegal host sanitize + finish blocked + preset recovery
+[15:11:08]   EditTexts now: ['file:///etc/passwd', '121233']
+[15:11:38]   [shot] usb_sm108_06_illegal_host_blocked.png (1280x800)
+[15:12:06]   >>> FAIL: illegal_host_rejected_and_dialog_locked ok_in=False open_after_sync=True open_after_finish=True host_restored=['ntp.aliyun.com'] closed_after_valid=True
+[15:12:06] [5] unresolvable domain failure fallback + force-stop persistence
+[15:12:59]   EditTexts now: ['nonexistent-domain-xyz-12345.invalid', '112323']
+[15:13:20]   wrong-host status: 当前状态：● 已校准（NTP 对时生效） | 最近结果：校时成功（偏差 -3092 ms，延迟 21 ms） | 上次成功同步：2026-12-28 15:11:57 | 当前时间偏差补偿：-3092 ms
+[15:13:38]   [shot] usb_sm108_07_wronghost_clock.png (1280x800)
+[15:14:09]   recovered status: 当前状态：● 已校准（NTP 对时生效） | 最近结果：校时成功（偏差 -3094 ms，延迟 23 ms） | 上次成功同步：2026-12-28 15:14:11 | 当前时间偏差补偿：-3094 ms
+[15:14:57]   >>> FAIL: unresolvable_host_fallback_ok 当前状态：● 已校准（NTP 对时生效）
+最近结果：校时成功（偏差 -3092 ms，延迟 21 ms）
+上次成功同步：2026-12-28 15:11:57
+
+[15:14:58]   >>> FAIL: recovery_and_force_stop_persistence host_after_fs=['ntp.aliyun.com'] ntp_ok_total=0
+[15:14:58] [6] airplane mode offline -> real Wi-Fi reconnect -> auto backoff recovery
+[15:15:08]   wifi state in airplane mode: mNetworkInfo NetworkInfo: type: WIFI[], state: DISCONNECTED/DISCONNECTED, reason: (unspecified), extra: <unknown ssid>, roaming: false, failover: false, isAvailable: false, isConnectedToProvisioningNetwork: false, simId: 0
+[15:15:46]   [WARN] not found to click: 立即同步
+[15:16:08]   offline sync status: (status text not visible)
+[15:16:20]   [WARN] not found to click: 完成并返回时钟
+[15:16:32]   [shot] usb_sm108_08_airplane_offline_clock.png (1280x800)
+[15:16:43]   Wi-Fi reconnected=True (mNetworkInfo NetworkInfo: type: WIFI[], state: CONNECTED/CONNECTED, reason: (unspecified), extra: "D)
+[15:16:51]   waiting backoff... (1/14)
+[15:17:00]   waiting backoff... (2/14)
+[15:17:08]   waiting backoff... (3/14)
+[15:17:16]   waiting backoff... (4/14)
+[15:17:25]   waiting backoff... (5/14)
+[15:17:33]   waiting backoff... (6/14)
+[15:17:42]   waiting backoff... (7/14)
+[15:17:50]   waiting backoff... (8/14)
+[15:17:58]   waiting backoff... (9/14)
+[15:18:07]   waiting backoff... (10/14)
+[15:18:15]   waiting backoff... (11/14)
+[15:18:23]   waiting backoff... (12/14)
+[15:18:32]   waiting backoff... (13/14)
+[15:18:40]   waiting backoff... (14/14)
+[15:18:48]   [shot] usb_sm108_09_after_network_recovery_clock.png (1280x800)
+[15:18:48]   >>> FAIL: airplane_offline_and_auto_recovery wifi_off=mNetworkInfo NetworkInfo: type: WIFI[],  offline_msg=(status text not visible) wifi_back=True auto_sync=False
+[15:18:48] [7] resolution adaptation on physical display
+[15:19:00]   [shot] usb_sm108_res_1024x600.png (1280x800)
+[15:19:12]   [shot] usb_sm108_res_1920x1080.png (1280x800)
+[15:19:24]   [shot] usb_sm108_res_4by3_1600x1200.png (1280x800)
+[15:19:37]   [shot] usb_sm108_res_854x534.png (1280x800)
+[15:19:42]   wm size after reset: Physical size: 800x1280
+[15:19:42]   >>> PASS: resolution_adaptation_screenshots_ok 
+[15:19:42] [8] timezone radio toggle Shanghai vs system
+[15:20:08]   [shot] usb_sm108_10a_settings_timezone_section.png (1280x800)
+[15:20:21]   >>> PASS: timezone_radios_clickable 
+[15:20:31] [9] BACK exit, relaunch, crash/ANR check
+[15:20:36]   focus after BACK: mCurrentFocus=Window{42305020 u0 com.android.systemui/com.android.systemui.recent.RecentsActivity}
+[15:20:36]   >>> PASS: back_exits_app mCurrentFocus=Window{42305020 u0 com.android.systemui/com.android.systemui.recent.RecentsActivity}
+[15:20:54]   [shot] usb_sm108_10_final_clock_running.png (1280x800)
+[15:20:55]   >>> PASS: no_crash_or_anr []
+[15:20:55] ==== PART2 DONE: merged 13/17 checks PASS ====
