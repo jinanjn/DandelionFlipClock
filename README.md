@@ -7,6 +7,7 @@
 - **系统要求**：Android 4.4（API 19）及以上（`minSdk 19` / `targetSdk 35`，横屏全屏沉浸显示）
 - **直接下载安装包**：[前往 Releases 下载最新正式版 APK](https://github.com/jinanjn/DandelionFlipClock/releases/latest)
 - **包名**：`cn.dandelion.flipclock` ｜ **当前版本**：`1.0.0`（versionCode 1）
+- **在线介绍与免登录下载页**：[蒲公英翻页时钟展示页](https://static.workbuddy.cn/community/draft/d6d761d0-dc93-4073-9f90-0227d21cc1c0/artifact/b0b0709b-f753-41e0-89c6-0970e5da820b_dandelion-flipclock-showcase.html)
 - **详细文档**：[发布说明与使用说明](发布说明与使用说明.md) · [隐私政策](隐私政策.md) · [App 介绍与文案](发布材料/01-App介绍与商店文案.md)
 
 ## 界面预览（真机实拍）
@@ -16,6 +17,8 @@
   <img src="docs/screenshots/02-settings.png" width="48%" alt="原生设置面板" />
   <img src="docs/screenshots/03-orange-12h.png" width="48%" alt="暖橙主题与12小时制" />
   <img src="docs/screenshots/04-uncalibrated.png" width="48%" alt="未校准角标与离线回退" />
+  <img src="docs/screenshots/05-about-origin.png" width="48%" alt="软件介绍：开发初衷与学校介绍" />
+  <img src="docs/screenshots/06-about-school.png" width="48%" alt="软件介绍：内置公益月捐海报" />
 </p>
 
 ## 功能亮点
@@ -24,6 +27,7 @@
 - **准确时间**：内置纯 Java SNTP v4 客户端，3 次采样取最小延迟，多 IP 容错、失败退避自动重试（30s → 1m → 5m），系统时间不准也能校准显示。
 - **农历与节气**：干支、生肖、农历日期、节气、十二时辰齐全；时钟随所选时区走时，农历与节气始终按北京时间计算。
 - **高自由度外观**：6 套预设主题（冰蓝冷光、纯白冷光、暖橙复古、荧光绿终端、红字夜光、青碧湖光），支持 12/24 小时制、保持屏幕常亮、时区选择。
+- **软件介绍与公益初心**：设置顶栏新增「软件介绍」快捷入口，讲述淘汰旧平板重生的开发初衷，内置蒲公英中学介绍与公益月捐海报（本地打包、离线可看、点击全屏放大方便微信扫码）；应用图标为琥珀金「辰」字双翻牌。
 - **安全纯净**：无桌面启动器锁定、无设备管理员权限、无锁屏、无第三方统计 SDK，随时可从系统设置正常卸载。
 
 ---
@@ -49,7 +53,7 @@ app/
     THIRD_PARTY_NOTICES.txt      # lunar-python MIT 许可声明（随 APK 分发）
   src/cn/dandelion/flipclock/
     MainActivity.java            # 全屏沉浸、WebView 拦截 /clock.json 与 /__time、齿轮/长按设置、前后台生命周期
-    SettingsDialog.java          # 原生全屏双栏深色设置面板（防自动弹键盘、自定义高对比 Switch）
+    SettingsDialog.java          # 原生全屏双栏深色设置面板（含「软件介绍」板块：开发初衷/学校/月捐大图）
     TimeSyncManager.java         # NTP 开关/服务器/端口/时区/主题/常亮/12h 持久化与定时/退避调度
     NtpClient.java               # 纯 Java SNTP v4 48 字节实现，3 次采样取最小延迟，多 IP 与 DNS 重试
     ThemePresets.java            # 6 套预设配色输出为 /clock.json

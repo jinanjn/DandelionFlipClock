@@ -19,3 +19,5 @@ source/
 *.log
 __pycache__/
 *.pyc
+
+*.genie

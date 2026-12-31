@@ -54,12 +54,12 @@
 
 ## 四、交付产物与验收指标（均可公开核验）
 
-- **安装包 APK**：`DandelionFlipClock-v1.0.0-android4.4plus.apk`，大小 **62,469 字节（约 61KB）**，SHA-256：`013ac5d54d5f397ec518dd0c3afe430e8d450e87c0938e462d55591e140a31fc`；仅声明 `android.permission.INTERNET` 一项权限；v1+v2+v3 签名。
+- **安装包 APK**：`DandelionFlipClock-v1.0.0-android4.4plus.apk`，大小 **62,469 字节（约 61KB（初版体积；2027-01-01 安装包更新辰时新图标并内置学校公益海报后为 173,146 字节、约 169 KB））**，SHA-256：`68c681fcbccaad9be8efdbd284434fc4325aa965f3060b5354f345caef1b3a62`；仅声明 `android.permission.INTERNET` 一项权限；v1+v2+v3 签名。
 - **真机实测技术指标**：冷启动 `TotalTime: 451ms`；首次 NTP 校时往返延迟 `17ms`；支持 1280×800、1024×600、1920×1080、4:3（1600×1200）等多比例横屏；无崩溃、无 ANR。
 - **GitHub 开源仓库与 Release**：本仓库含完整 Java 源码、HTML5 时钟页面、Python 一键打包脚本与验收脚本，`v1.0.0` Release 提供 APK 直接下载。
 - **软著申请材料**：51 页源程序鉴别材料 PDF、11 页带插图《用户操作说明书》PDF、软著登记申请表填写草稿（见 `发布材料/软著申请材料/`）。
 - **商店与合规文档**：15/30/120/1000 字四档简介、更新日志、用户协议、隐私政策、权限与数据安全自评表（见 `发布材料/`）。
-- **免登录 APK 下载展示页**：<https://static.workbuddy.cn/community/draft/d6d761d0-dc93-4073-9f90-0227d21cc1c0/artifact/29c076a9-ccb2-48cb-9f18-e4ca0979b6b5_dandelion-flipclock-showcase.html>
+- **免登录 APK 下载展示页**：<https://static.workbuddy.cn/community/draft/d6d761d0-dc93-4073-9f90-0227d21cc1c0/artifact/b0b0709b-f753-41e0-89c6-0970e5da820b_dandelion-flipclock-showcase.html>
 
 ![扫码下载与开源二维码](images/case-06-qrcode.png)
 

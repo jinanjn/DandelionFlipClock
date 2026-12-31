@@ -185,6 +185,19 @@ h2.sec-title{text-align:center;font-size:28px;margin:0 0 36px;color:#0e2a47}
 .faq-item p{margin:6px 0 0;color:#4f6175;font-size:14.5px}
 footer{background:#0e1622;color:#9db3cb;text-align:center;padding:30px 20px;font-size:13px}
 footer a{color:#7ec9ff;text-decoration:none;margin:0 10px}
+.school-sec{background:linear-gradient(145deg,#eefbf5 0%,#f6fbef 100%);border-top:1px solid #cdeee0}
+.school-card-inner{max-width:1080px;margin:0 auto}
+.school-tag{display:inline-block;font-size:13px;color:#15805c;background:#dff7ec;border:1px solid #a7e8ce;border-radius:20px;padding:3px 14px;margin-bottom:12px;font-weight:600}
+.school-text{font-size:17px;line-height:1.9;color:#1e3348;margin:0 0 18px;text-align:justify}
+.origin-title{font-size:16px;font-weight:700;color:#0e5c43;margin:18px 0 8px}
+.origin-text{font-size:15px;line-height:1.85;color:#3d5266;background:rgba(255,255,255,.85);border-left:4px solid #22c08a;border-radius:0 10px 10px 0;padding:14px 18px;margin-bottom:24px}
+.poster-box{text-align:center;margin:0 auto}
+.poster-box img{width:100%;max-width:700px;border-radius:14px;box-shadow:0 8px 28px rgba(14,80,60,.14);cursor:zoom-in;background:#0b1018}
+.poster-cap{text-align:center;font-size:13.5px;color:#4b6475;margin-top:10px}
+.app-about-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;margin-top:26px}
+.app-about-grid img{width:100%;border-radius:10px;box-shadow:0 4px 14px rgba(10,40,60,.10);cursor:zoom-in;background:#0b1018}
+#lb{display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9999;align-items:center;justify-content:center;padding:24px;cursor:zoom-out}
+#lb img{max-width:96%;max-height:92%;border-radius:8px}
 </style>
 </head>
 <body>
@@ -198,7 +211,7 @@ footer a{color:#7ec9ff;text-decoration:none;margin:0 10px}
     <a class="btn btn-ghost" href="#guide">安装与使用说明</a>
   </div>
   <div class="badges">
-    <span>免费无内购</span><span>0 广告 0 推送</span><span>仅申请联网权限</span><span>Android 4.4+</span><span>体积约 61 KB</span>
+    <span>免费无内购</span><span>0 广告 0 推送</span><span>仅申请联网权限</span><span>Android 4.4+</span><span>体积约 {size_kb} KB</span>
   </div>
 </div>
 
@@ -210,7 +223,7 @@ footer a{color:#7ec9ff;text-decoration:none;margin:0 10px}
     <div class="card"><h3>断网自动恢复</h3><p>无网络时回退系统时间并给出不打扰的「未校准」小角标；按 30s / 1m / 5m 阶梯退避后台重试，网络恢复后自动校准回来。</p></div>
     <div class="card"><h3>农历节气干支</h3><p>同时展示公历、农历、年/月/日干支与十二时辰、二十四节气。即使切换时区，农历节气也始终遵循北京时间计算。</p></div>
     <div class="card"><h3>6 套主题随心换</h3><p>冰蓝冷光、纯白冷光、暖橙复古、荧光绿终端、红字夜光、青碧湖光。支持 12/24 小时制、上午下午标注和前台屏幕常亮。</p></div>
-    <div class="card"><h3>隐私极简纯净</h3><p>只申请 1 个网络权限，不读取任何设备标识，不含广告和统计 SDK，无需注册登录。只有约 61 KB 的小巧体积。</p></div>
+    <div class="card"><h3>隐私极简纯净</h3><p>只申请 1 个网络权限，不读取任何设备标识，不含广告和统计 SDK，无需注册登录。安装包仅约 {size_kb} KB 的小巧体积。</p></div>
   </div>
 </section>
 
@@ -240,7 +253,7 @@ footer a{color:#7ec9ff;text-decoration:none;margin:0 10px}
   <div class="spec-box">
     <p><strong>版本号</strong>：v1.0.0（versionCode 1）　<strong>包名</strong>：<code>cn.dandelion.flipclock</code></p>
     <p><strong>支持系统</strong>：Android 4.4（API 19）及以上（minSdk 19 / targetSdk 35，横屏 sensorLandscape）</p>
-    <p><strong>APK 大小</strong>：62,469 字节　<strong>签名方案</strong>：v1 + v2 + v3</p>
+    <p><strong>APK 大小</strong>：{apk_size} 字节　<strong>签名方案</strong>：v1 + v2 + v3</p>
     <p><strong>APK SHA-256</strong>：<br><code>{apk_sha256}</code></p>
     <p style="color:#63768c;font-size:13px">下载后可使用 PowerShell 命令 <code>Get-FileHash -Algorithm SHA256 下载的文件路径</code> 核对哈希值是否一致，确保安装包在传输中未被修改。</p>
   </div>
@@ -253,6 +266,29 @@ footer a{color:#7ec9ff;text-decoration:none;margin:0 10px}
   <div class="faq-item"><strong>Q：为什么设置了屏幕常亮，夜里还是被锁屏了？</strong><p>A：如果设备安装了其他带「设备管理员（强制锁屏）」权限的管控软件，对方执行定时强制锁屏时优先级高于普通应用的屏幕常亮标志。请在系统「设备管理器」或该管控软件里调整其锁屏策略。</p></div>
   <div class="faq-item"><strong>Q：支持哪些屏幕比例？</strong><p>A：锁定横屏（支持正反两个方向横放），已在 1024×600、1280×800、1600×1200（4:3）、1920×1080、2560×1600 等分辨率实测适配。</p></div>
 </section>
+
+<section class="school-sec" id="school">
+  <div class="school-card-inner">
+    <div class="school-tag">公益校园 · 教育公平 · 旧物新生</div>
+    <h2 class="sec-title" style="margin-bottom:18px">蒲公英中学</h2>
+    <p class="school-text">蒲公英中学建于2005年8月，是北京市第一所民办非营利性的、公益性的，专门为农民工子女创办的初级中学。学校是在政府和社会力量的共同努力中诞生和成长，致力于教育公平与优质教育手拉手的探索，为国家更加美好的明天尽一份力量。</p>
+    <div class="origin-title">开发初衷：让淘汰的旧平板，换一块土壤继续发芽</div>
+    <div class="origin-text">这款软件源于蒲公英中学里一批被淘汰的旧安卓平板。它们跑不动大型软件，却完全能胜任一块安静走时的桌面时钟。我们把闲置设备重新点亮，将原嵌于学校自研 AI 问学系统中的时钟模块剥离出来，重写成这款独立、干净的小应用。<br>做它时只想守好几件事：字要够大，教室后排也能一眼看清；时间要准，用 NTP 自动校时，插电就不用管；除了公历，也把农历、干支与十二时辰放在同一屏，让老传统融进每天的抬头一瞥。<br>旧平板不必急着丢弃——换一块合适的土壤，依然能发芽、开花。这也是这款时钟叫「蒲公英」的原因。</div>
+    <div class="poster-box">
+      <img src="school-poster.jpg" alt="蒲公英中学公益月捐海报：他眼里的光，不该只停在这一刻" onclick="openLb(this.src)">
+      <p class="poster-cap">「他眼里的光，不该只停在这一刻」｜点击图片放大，微信「扫一扫」图中太阳码即可了解「月捐」详情。新版 App 设置内「软件介绍」也已内置这张海报，离线可看。</p>
+    </div>
+    <div class="app-about-grid">
+      <div><img src="screenshots/07-about-origin.png" alt="App 内软件介绍：开发初衷与学校介绍" onclick="openLb(this.src)"><div class="shot-cap">App 内「软件介绍」实拍：开发初衷与学校介绍（点图放大）</div></div>
+      <div><img src="screenshots/06-about-school.png" alt="App 内软件介绍：公益月捐海报" onclick="openLb(this.src)"><div class="shot-cap">App 内「软件介绍」实拍：内置公益月捐海报（点图放大）</div></div>
+    </div>
+  </div>
+</section>
+
+<div id="lb" onclick="this.style.display='none'"><img id="lbImg" src="" alt="大图预览"></div>
+<script>
+function openLb(src){document.getElementById('lbImg').src=src;document.getElementById('lb').style.display='flex';}
+</script>
 
 <footer>
   <div>© 2026 蒲公英中学（DandelionSchool） · 蒲公英翻页时钟</div>
@@ -271,7 +307,13 @@ def main():
     import hashlib
     _apk_p = os.path.join(ROOT, "outputs", "DandelionFlipClock-v1.0.0-android4.4plus.apk")
     _sha = hashlib.sha256(open(_apk_p, "rb").read()).hexdigest()
-    open(os.path.join(SITE, "index.html"), "w", encoding="utf-8").write(INDEX_HTML.replace("{apk_sha256}", _sha))
+    _size = os.path.getsize(_apk_p)
+    _size_kb = round(_size / 1024.0)
+    _html = (INDEX_HTML.replace("{apk_sha256}", _sha)
+             .replace("{size_kb}", str(_size_kb))
+             .replace("{apk_size}", format(_size, ",")))
+    open(os.path.join(SITE, "index.html"), "w", encoding="utf-8").write(_html)
+    shutil.copy2(os.path.join(PUB, "图标素材", "icon-192x192.png"), os.path.join(SITE, "icon-192.png"))
     apk_src = os.path.join(ROOT, "outputs", "DandelionFlipClock-v1.0.0-android4.4plus.apk")
     shutil.copy2(apk_src, os.path.join(SITE, os.path.basename(apk_src)))
     print("site index & apk copied")

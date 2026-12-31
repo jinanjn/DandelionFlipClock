@@ -15,6 +15,8 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -37,6 +39,8 @@ public final class SettingsDialog extends Dialog {
     private TextView tvSyncStatus;
     private RadioGroup rgTz;
     private RadioGroup rgTheme;
+    private ScrollView rightScroll;
+    private View aboutAnchor;
 
     private final Runnable statusTicker = new Runnable() {
         @Override
@@ -190,6 +194,16 @@ public final class SettingsDialog extends Dialog {
         header.setPadding(dp(18), dp(10), dp(18), dp(8));
         TextView title = text("蒲公英翻页时钟 · 设置", 20, C_TEXT, true);
         header.addView(title, lp(0, WindowManager.LayoutParams.WRAP_CONTENT, 1f));
+        Button aboutBtn = button("软件介绍", Color.rgb(36, 74, 96), new Runnable() {
+            @Override
+            public void run() {
+                jumpToAbout();
+            }
+        });
+        aboutBtn.setTextSize(14);
+        LinearLayout.LayoutParams abLp = lp(WindowManager.LayoutParams.WRAP_CONTENT, dp(44), 0);
+        abLp.rightMargin = dp(10);
+        header.addView(aboutBtn, abLp);
         Button done = button("完成并返回时钟", Color.rgb(38, 108, 176), new Runnable() {
             @Override
             public void run() {
@@ -210,7 +224,7 @@ public final class SettingsDialog extends Dialog {
         ScrollView leftScroll = new ScrollView(getContext());
         leftScroll.addView(leftCol);
         LinearLayout rightCol = box(LinearLayout.VERTICAL, 0, 0);
-        ScrollView rightScroll = new ScrollView(getContext());
+        rightScroll = new ScrollView(getContext());
         rightScroll.addView(rightCol);
 
         LinearLayout.LayoutParams lcLp = lp(0, WindowManager.LayoutParams.MATCH_PARENT, 1f);
@@ -428,23 +442,63 @@ public final class SettingsDialog extends Dialog {
         card.addView(swH12, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // 软件介绍：开发初衷 + 学校介绍 + 月捐海报（图片内置本地，离线可看）
+        LinearLayout aboutCard = box(LinearLayout.VERTICAL, Color.rgb(14, 22, 32), 12);
+        LinearLayout.LayoutParams acLp = lpMatchWrap();
+        acLp.topMargin = dp(14);
+        card.addView(aboutCard, acLp);
+        aboutAnchor = aboutCard;
+
+        aboutCard.addView(sectionTitle("软件介绍 · 开发初衷与蒲公英中学"), lpMatchWrap());
+        String origin = "这款软件源于蒲公英中学里一批被淘汰的旧安卓平板。它们跑不动大型软件，却完全能胜任一块安静走时的桌面时钟。"
+                + "我们把闲置设备重新点亮，将原嵌于学校自研 AI 问学系统中的时钟模块剥离出来，重写成这款独立、干净的小应用。\n"
+                + "做它时只想守好几件事：字要够大，教室后排也能一眼看清；时间要准，用 NTP 自动校时，插电就不用管；"
+                + "除了公历，也把农历、干支与十二时辰放在同一屏，让老传统融进每天的抬头一瞥。\n"
+                + "旧平板不必急着丢弃——换一块合适的土壤，依然能发芽、开花。这也是这款时钟叫「蒲公英」的原因。";
+        TextView originTv = text(origin, 13, Color.rgb(214, 228, 240), false);
+        originTv.setLineSpacing(dp(3), 1.12f);
+        aboutCard.addView(originTv, lpMatchWrap());
+
+        TextView schoolSub = text("蒲公英中学（民办非营利 · 公益性学校）", 14, C_TEXT, true);
+        schoolSub.setPadding(0, dp(12), 0, dp(4));
+        aboutCard.addView(schoolSub, lpMatchWrap());
+        String schoolText = "蒲公英中学建于2005年8月，是北京市第一所民办非营利性的、公益性的，专门为农民工子女创办的初级中学。"
+                + "学校是在政府和社会力量的共同努力中诞生和成长，致力于教育公平与优质教育手拉手的探索，为国家更加美好的明天尽一份力量。";
+        TextView schoolTv = text(schoolText, 13, Color.rgb(200, 216, 232), false);
+        schoolTv.setLineSpacing(dp(3), 1.1f);
+        aboutCard.addView(schoolTv, lpMatchWrap());
+
+        TextView donateSub = text("支持学校：公益月捐（点击图片可放大扫码）", 13, Color.rgb(251, 191, 36), true);
+        donateSub.setPadding(0, dp(14), 0, dp(4));
+        aboutCard.addView(donateSub, lpMatchWrap());
+
+        LinearLayout posterWrap = box(LinearLayout.VERTICAL, Color.rgb(8, 12, 18), 8);
+        ImageView poster = new ImageView(getContext());
+        poster.setImageResource(R.drawable.school_poster);
+        poster.setAdjustViewBounds(true);
+        poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        poster.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showPosterDialog();
+            }
+        });
+        posterWrap.addView(poster, lp(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, 0));
+        TextView posterCap = text("「他眼里的光，不该只停在这一刻」· 离线可看", 11, C_SUB, false);
+        posterCap.setGravity(Gravity.CENTER);
+        posterCap.setPadding(0, dp(4), 0, 0);
+        posterWrap.addView(posterCap, lpMatchWrap());
+        aboutCard.addView(posterWrap, lpMatchWrap());
+
         // 关于 / 隐私 / 版权
         card.addView(sectionTitle("隐私与版权说明"), lpMatchWrap());
         String privacy = "· 本应用不收集、不上传任何个人信息，不含广告或统计 SDK，不读取设备标识。\n"
                 + "· 仅在你开启 NTP 校时时，向你设置的 NTP 服务器发起 UDP 123（或自定义端口）时间请求。\n"
                 + "· 退出方式：按系统返回键，或点击下方「退出时钟」；可正常卸载，不修改默认桌面。\n"
                 + "· 版本：1.0.0（适用 Android 4.4 及以上）\n"
-                + "· 农历/节气：农历查表数据与节气数据（部分参考开源 lunar_python，MIT License）。";
+                + "· 农历/节气：农历查表数据与节气数据（部分参考开源 lunar_python，MIT License）。\n"
+                + "· 版权：源于蒲公英中学（DandelionSchool）自研 AI 问学系统衍生项目，现独立开源（MIT）。";
         card.addView(text(privacy, 12, C_SUB, false), lpMatchWrap());
-
-        String copyright = "版权说明：源于蒲公英中学（DandelionSchool）自研AI问学系统分支衍生项目。\n"
-                + "蒲公英中学建于2005年8月，是北京市第一所民办非营利性的、公益性的，专门为农民工子女创办的初级中学。"
-                + "学校是在政府和社会力量的共同努力中诞生和成长，致力于教育公平与优质教育手拉手的探索，为国家更加美好的明天尽一份力量。";
-        LinearLayout copyBox = box(LinearLayout.VERTICAL, Color.rgb(14, 22, 32), 10);
-        LinearLayout.LayoutParams cbLp = lpMatchWrap();
-        cbLp.topMargin = dp(8);
-        copyBox.addView(text(copyright, 12, C_SUB, false), lpMatchWrap());
-        card.addView(copyBox, cbLp);
 
         LinearLayout exitRow = box(LinearLayout.HORIZONTAL, 0, 0);
         LinearLayout.LayoutParams erLp = lpMatchWrap();
@@ -460,6 +514,53 @@ public final class SettingsDialog extends Dialog {
         });
         exitRow.addView(exitBtn, lp(WindowManager.LayoutParams.MATCH_PARENT, dp(46), 1f));
         card.addView(exitRow, erLp);
+    }
+
+    private void jumpToAbout() {
+        if (rightScroll == null || aboutAnchor == null) return;
+        rightScroll.post(new Runnable() {
+            @Override
+            public void run() {
+                int[] loc = new int[2];
+                int[] rl = new int[2];
+                aboutAnchor.getLocationOnScreen(loc);
+                rightScroll.getLocationOnScreen(rl);
+                int y = rightScroll.getScrollY() + loc[1] - rl[1] - dp(6);
+                rightScroll.smoothScrollTo(0, Math.max(0, y));
+            }
+        });
+    }
+
+    private void showPosterDialog() {
+        final Dialog dlg = new Dialog(getContext(), android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout rootF = new LinearLayout(getContext());
+        rootF.setOrientation(LinearLayout.VERTICAL);
+        rootF.setBackgroundColor(Color.rgb(3, 6, 10));
+        rootF.setPadding(dp(16), dp(12), dp(16), dp(10));
+
+        ImageView big = new ImageView(getContext());
+        big.setImageResource(R.drawable.school_poster);
+        big.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        rootF.addView(big, lp(WindowManager.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView tip = text("微信「扫一扫」可识别图中月捐码 · 点击屏幕任意位置返回", 13, Color.rgb(200, 216, 232), false);
+        tip.setGravity(Gravity.CENTER);
+        tip.setPadding(0, dp(8), 0, 0);
+        rootF.addView(tip, lp(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, 0));
+
+        rootF.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        dlg.setContentView(rootF);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            w.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        }
+        dlg.show();
     }
 
     private EditText input(String val, boolean number) {
