@@ -7,6 +7,7 @@
 - **系统要求**：Android 4.4（API 19）及以上（`minSdk 19` / `targetSdk 35`，横屏全屏沉浸显示）
 - **直接下载安装包**：[前往 Releases 下载最新正式版 APK](https://github.com/jinanjn/DandelionFlipClock/releases/latest)
 - **包名**：`cn.dandelion.flipclock` ｜ **当前版本**：`1.0.0`（versionCode 1）
+- **固定短网址（免登录下载介绍页，最推荐转发）**：<https://jinanjn.github.io/DandelionFlipClock/>
 - **在线介绍与免登录下载页**：[蒲公英翻页时钟展示页](https://static.workbuddy.cn/community/draft/d6d761d0-dc93-4073-9f90-0227d21cc1c0/artifact/b0b0709b-f753-41e0-89c6-0970e5da820b_dandelion-flipclock-showcase.html)
 - **详细文档**：[发布说明与使用说明](发布说明与使用说明.md) · [隐私政策](隐私政策.md) · [App 介绍与文案](发布材料/01-App介绍与商店文案.md)
 

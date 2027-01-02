@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蒲公英翻页时钟 - 免费下载与开源介绍（支持 Android 4.4+）</title>
+<meta name="description" content="蒲公英中学自研的复古翻页时钟：农历、干支、十二时辰同屏，NTP 自动校时，支持 Android 4.4 旧平板，仅联网权限，免费开源无广告。">
+<link rel="icon" href="icon.png">
+<style>
+  :root {
+    --bg: #05080c; --card: #111a24; --card2: #16202b; --line: #2a3b4d;
+    --text: #eaf3ff; --sub: #9ab2c8; --gold: #fbbf24; --green: #34d399; --blue: #38bdf8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; background: radial-gradient(circle at 50% 0%, #152230 0%, var(--bg) 60%); color: var(--text); line-height: 1.75; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 36px 20px 40px; }
+  .hero { text-align: center; }
+  .icon { width: 104px; height: 104px; border-radius: 24px; box-shadow: 0 12px 36px rgba(251,191,36,.18); }
+  h1 { font-size: 32px; margin: 18px 0 8px; letter-spacing: 2px; }
+  .tag { display: inline-block; color: var(--gold); border: 1px solid rgba(251,191,36,.45); background: rgba(251,191,36,.08); padding: 3px 14px; border-radius: 20px; font-size: 14px; margin-bottom: 14px; }
+  .desc { color: var(--sub); font-size: 16px; max-width: 640px; margin: 0 auto 24px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin: 20px 0 12px; }
+  .btn { display: inline-block; text-decoration: none; font-weight: 700; font-size: 17px; padding: 14px 28px; border-radius: 12px; transition: transform .15s; }
+  .btn:active { transform: scale(.97); }
+  .btn-main { background: var(--gold); color: #12100a; box-shadow: 0 6px 22px rgba(251,191,36,.25); }
+  .btn-sub { background: var(--card2); color: var(--text); border: 1px solid var(--line); }
+  .meta { font-size: 13px; color: var(--sub); word-break: break-all; margin: 8px auto; max-width: 760px; }
+  .wx-tip { display: none; background: rgba(52,211,153,.1); border: 1px solid rgba(52,211,153,.4); color: #a7f3d0; padding: 12px 16px; border-radius: 10px; font-size: 14px; margin: 16px 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; margin-top: 28px; }
+  h2 { font-size: 21px; margin: 0 0 16px; color: var(--gold); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .feat { background: var(--card2); border-radius: 12px; padding: 14px 16px; }
+  .feat b { display: block; color: var(--text); margin-bottom: 4px; }
+  .feat span { font-size: 14px; color: var(--sub); }
+  .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .shots img { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; }
+  .qrs { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; text-align: center; }
+  .qr { background: #fff; padding: 14px; border-radius: 14px; color: #111; max-width: 230px; }
+  .qr img { width: 200px; height: 200px; display: block; }
+  .qr p { margin: 8px 0 2px; font-weight: 700; font-size: 15px; }
+  .qr small { color: #555; font-size: 12px; }
+  .poster { text-align: center; }
+  .poster img { max-width: 520px; width: 100%; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+  .school-text { font-size: 16px; color: #d7e5f2; background: rgba(52,211,153,.07); border-left: 4px solid var(--green); padding: 14px 18px; border-radius: 0 10px 10px 0; }
+  footer { text-align: center; color: var(--sub); font-size: 13px; margin-top: 32px; }
+  footer a { color: var(--blue); text-decoration: none; }
+  @media (max-width: 520px) { h1 { font-size: 26px; } .btn { width: 100%; text-align: center; padding: 13px 16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <img class="icon" src="icon.png" alt="蒲公英翻页时钟图标">
+    <h1>蒲公英翻页时钟</h1>
+    <div class="tag">免费开源 · 无广告 · 仅联网权限 · Android 4.4 起可用</div>
+    <p class="desc">让淘汰的旧平板重新发光：大字体复古翻牌，农历、干支、十二时辰同屏显示，NTP 网络自动校时，断电断网自动回退。适合办公室、教室、活动室桌面常亮摆放。</p>
+
+    <div class="wx-tip" id="wxTip">检测到您在微信内打开：如点击下载未开始或无法安装，请点击右上角「···」→「在浏览器打开」，再点击下方下载按钮即可。</div>
+
+    <div class="btns">
+      <a class="btn btn-main" href="https://static.workbuddy.cn/community/draft/d6d761d0-dc93-4073-9f90-0227d21cc1c0/artifact/a946d859-06e7-4519-9913-9f74895d9da8_DandelionFlipClock-v1.0.0-android4.4plus.apk" download>立即下载 APK（高速免登录）</a>
+      <a class="btn btn-sub" href="https://github.com/jinanjn/DandelionFlipClock/releases/download/v1.0.0/DandelionFlipClock-v1.0.0-android4.4plus.apk">备用下载（GitHub Release）</a>
+    </div>
+    <p class="meta">适用安卓 4.4 及以上手机/平板（含老旧 Android 4.4 平板） · 安装包 173,146 字节（约 169 KB）<br>最新 SHA-256：68c681fcbccaad9be8efdbd284434fc4325aa965f3060b5354f345caef1b3a62</p>
+  </div>
+
+  <div class="card">
+    <h2>核心特点</h2>
+    <div class="grid">
+      <div class="feat"><b>大字翻牌 · 复古质感</b><span>经典上下翻牌动画，6 套配色主题，远距离一眼看清时间。</span></div>
+      <div class="feat"><b>农历干支 · 十二时辰</b><span>公历、星期、农历、节气、干支纪年、十二时辰同屏呈现。</span></div>
+      <div class="feat"><b>NTP 校时 · 断网回退</b><span>自动网络校时；断网或时间未校准自动回退并显示角标提醒。</span></div>
+      <div class="feat"><b>老设备友好</b><span>最低支持 Android 4.4（API 19），适配老 WebView，安装包约 169KB。</span></div>
+      <div class="feat"><b>纯净安全</b><span>不申请通讯录/位置/存储权限，无广告、无统计 SDK、可正常卸载。</span></div>
+      <div class="feat"><b>源码开源</b><span>MIT 协议开源，提供完整 Java + HTML/JS 源码与一键打包脚本。</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>界面实拍与软件介绍</h2>
+    <div class="shots">
+      <img src="screenshots/02-settings.png" alt="设置面板与软件介绍入口">
+      <img src="screenshots/05-about-origin.png" alt="软件介绍：开发初衷与学校介绍">
+      <img src="screenshots/06-about-school.png" alt="软件介绍：内置公益月捐海报">
+    </div>
+    <p class="meta" style="margin-top:12px;">在设置面板右上角点「软件介绍」，可查看开发初衷、蒲公英中学介绍和内置公益月捐海报（离线可看，点击放大扫码）。</p>
+  </div>
+
+  <div class="card">
+    <h2>扫码下载 / 分享给朋友</h2>
+    <div class="qrs">
+      <div class="qr"><img src="qr-apk.png" alt="APK 下载二维码"><p>安卓扫码直接下载 APK</p><small>微信扫后按提示用浏览器下载</small></div>
+      <div class="qr"><img src="qr-site.png" alt="介绍页二维码"><p>本介绍页（推荐收藏转发）</p><small>短网址 jinanjn.github.io/DandelionFlipClock</small></div>
+    </div>
+  </div>
+
+  <div class="card poster" id="school">
+    <h2 style="text-align:left;">蒲公英中学与开发初衷</h2>
+    <p class="school-text" style="text-align:left;">蒲公英中学建于2005年8月，是北京市第一所民办非营利性的、公益性的，专门为农民工子女创办的初级中学。学校是在政府和社会力量的共同努力中诞生和成长，致力于教育公平与优质教育手拉手的探索，为国家更加美好的明天尽一份力量。</p>
+    <p style="color:var(--sub);font-size:15px;text-align:left;">这款软件源于学校里一批被淘汰的旧安卓平板。我们把闲置设备重新点亮，将原嵌于学校自研 AI 问学系统中的时钟模块剥离重写成独立纯净的小应用——字够大、时间准、把农历干支与十二时辰留在每天的抬头一瞥。旧平板换一块合适的土壤，依然能发芽、开花。</p>
+    <img src="school-poster.jpg" alt="蒲公英中学公益月捐海报">
+    <p class="meta">「他眼里的光，不该只停在这一刻」｜微信「扫一扫」图中太阳码可了解公益月捐详情</p>
+  </div>
+
+  <footer>
+    <div>GitHub 开源仓库：<a href="https://github.com/jinanjn/DandelionFlipClock">github.com/jinanjn/DandelionFlipClock</a>（MIT License）</div>
+    <div>© 2026 蒲公英中学（DandelionSchool） · 开发者：纪楠（MasterJi）</div>
+  </footer>
+</div>
+<script>
+  if (/MicroMessenger/i.test(navigator.userAgent)) {
+    document.getElementById('wxTip').style.display = 'block';
+  }
+</script>
+</body>
+</html>
